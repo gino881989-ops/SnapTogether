@@ -1,0 +1,214 @@
+name: Build SnapTogether APK
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build.yml'
+      - 'app/**'
+      - '*.gradle'
+      - 'gradle.properties'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Generate Android source
+        run: |
+          set -eu
+          mkdir -p "app"
+          cat > 'app/build.gradle' <<'SNAP_FILE_END'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.snaptogether.demo'
+              compileSdk 35
+              defaultConfig { applicationId 'com.snaptogether.demo'; minSdk 29; targetSdk 35; versionCode 1; versionName '0.1' }
+              compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+          }
+          dependencies {
+              implementation 'androidx.activity:activity:1.9.3'
+              implementation 'androidx.camera:camera-core:1.4.2'
+              implementation 'androidx.camera:camera-camera2:1.4.2'
+              implementation 'androidx.camera:camera-lifecycle:1.4.2'
+              implementation 'androidx.camera:camera-view:1.4.2'
+              implementation 'org.nanohttpd:nanohttpd:2.3.1'
+              implementation 'com.google.zxing:core:3.5.3'
+          }
+          SNAP_FILE_END
+          mkdir -p "app/src/main"
+          cat > 'app/src/main/AndroidManifest.xml' <<'SNAP_FILE_END'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-feature android:name="android.hardware.camera" android:required="true" />
+              <application android:label="SnapTogether" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="true">
+                  <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait">
+                      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          SNAP_FILE_END
+          mkdir -p "app/src/main/assets"
+          cat > 'app/src/main/assets/remote.html' <<'SNAP_FILE_END'
+          <!doctype html><html lang="zh-Hans"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>SnapTogether</title><style>
+          *{box-sizing:border-box}body{background:#111315;color:#eee;font:16px system-ui,sans-serif;margin:0;padding:16px;max-width:600px;margin:auto;text-align:center}header{display:flex;justify-content:space-between;align-items:center;margin:4px 0 14px}b{font-size:20px}#status{font-size:13px;color:#9fdfbc}#frame{width:100%;height:56vh;object-fit:contain;background:#20252a;border-radius:18px}button{font:inherit;color:#fff;background:#30363b;border:0;border-radius:14px;padding:12px 20px;margin:5px}#shoot{background:#eee;color:#111;width:82px;height:82px;border-radius:50%;border:5px double #111;font-weight:bold}button:disabled{opacity:.4}#message{min-height:48px;color:#ddd}#count{font-size:24px;color:#ffe1a0}small{color:#aaa}select{font:inherit;background:#30363b;color:white;border:0;border-radius:10px;padding:9px}
+          </style></head><body><header><b>SnapTogether</b><span id="status">连接中</span></header><img id="frame" alt="等待相机画面"><p><label>倒数 <select id="delay"><option value="0">立即</option><option value="3">3秒</option><option value="5">5秒</option><option value="10">10秒</option></select></label></p><button id="shoot" disabled>拍照</button><p id="count"></p><p id="message">正在连接 HONOR 相机…</p><small>照片保存在拍照手机相册。请保持相机 App 在前台。</small><script>
+          const token=location.pathname.split('/')[1];const base='/'+token+'/';const frame=document.querySelector('#frame'), statusEl=document.querySelector('#status'), msg=document.querySelector('#message'), shoot=document.querySelector('#shoot'), count=document.querySelector('#count');let connected=false,busy=false,prevUrl='',lastSeen=0,serial=0;
+          const sleep=t=>new Promise(r=>setTimeout(r,t));async function request(path,options={}){const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),4000);try{const res=await fetch(base+path,{...options,cache:'no-store',signal:ctl.signal});if(!res.ok)throw new Error('HTTP '+res.status);return res}finally{clearTimeout(timer)}}
+          function showConnection(on){connected=on;statusEl.textContent=on?'已连接':'等待连接';statusEl.style.color=on?'#9fdfbc':'#ffc09d';shoot.disabled=!on||busy}
+          async function poll(){while(true){try{const r=await request('frame.jpg?t='+Date.now());const blob=await r.blob();const url=URL.createObjectURL(blob);frame.src=url;if(prevUrl)URL.revokeObjectURL(prevUrl);prevUrl=url;lastSeen=Date.now();if(!connected&&!busy)msg.textContent='相机已连接，可以拍照';showConnection(true)}catch(e){if(Date.now()-lastSeen>3500){showConnection(false);if(!busy)msg.textContent='连接中断，请检查 Wi-Fi 和相机 App'}}await sleep(180)}}
+          shoot.onclick=async()=>{if(!connected||busy)return;busy=true;shoot.disabled=true;let d=Number(document.querySelector('#delay').value);try{const r=await request('shoot?delay='+d,{method:'POST'});const j=await r.json();serial=j.id;msg.textContent='快门指令已发送';const end=Date.now()+d*1000;while(Date.now()<end){count.textContent=Math.ceil((end-Date.now())/1000)+' 秒';await sleep(100)}count.textContent='拍摄中…';for(let i=0;i<80;i++){const s=await (await request('status')).json();if(s.id===serial&&s.state==='saved'){msg.textContent='拍摄成功！已保存到 HONOR 相册。';return}if(s.id===serial&&s.state==='error')throw new Error('相机拍摄失败');await sleep(250)}throw new Error('未收到拍摄结果，请查看 HONOR 相册')}catch(e){msg.textContent=e.message==='相机拍摄失败'?e.message:'未确认拍摄结果，请检查相机手机后再试。'}finally{busy=false;count.textContent='';shoot.disabled=!connected}};poll();
+          </script></body></html>
+          SNAP_FILE_END
+          mkdir -p "app/src/main/java/com/snaptogether/demo"
+          cat > 'app/src/main/java/com/snaptogether/demo/MainActivity.java' <<'SNAP_FILE_END'
+          package com.snaptogether.demo;
+          
+          import android.Manifest;
+          import android.content.ContentValues;
+          import android.content.pm.PackageManager;
+          import android.graphics.*;
+          import android.os.*;
+          import android.provider.MediaStore;
+          import android.util.Size;
+          import android.view.*;
+          import android.widget.*;
+          import androidx.activity.ComponentActivity;
+          import androidx.camera.core.*;
+          import androidx.camera.lifecycle.ProcessCameraProvider;
+          import androidx.camera.view.PreviewView;
+          import androidx.core.content.ContextCompat;
+          import fi.iki.elonen.NanoHTTPD;
+          import java.io.*;
+          import java.net.*;
+          import java.nio.ByteBuffer;
+          import java.security.SecureRandom;
+          import java.util.*;
+          import java.util.concurrent.*;
+          import java.util.concurrent.atomic.AtomicBoolean;
+          
+          public class MainActivity extends ComponentActivity {
+              private final ExecutorService analysisExecutor = Executors.newSingleThreadExecutor();
+              private final Handler ui = new Handler(Looper.getMainLooper());
+              private final AtomicBoolean busy = new AtomicBoolean(false);
+              private final String token = randomToken();
+              private volatile byte[] frame;
+              private volatile long frameTime;
+              private volatile boolean active = false, ready = false;
+              private volatile int shotId = 0;
+              private volatile String shotState = "idle";
+              private ImageCapture capture;
+              private PreviewView preview;
+              private TextView address, info;
+              private ImageView qr;
+              private RemoteServer server;
+              private String remoteHtml;
+              private long lastEncoded = 0;
+              private ProcessCameraProvider provider;
+              private static String randomToken() { byte[] b = new byte[16]; new SecureRandom().nextBytes(b); StringBuilder s = new StringBuilder(); for(byte x:b)s.append(String.format(Locale.US,"%02x",x&255)); return s.toString(); }
+              @Override public void onCreate(Bundle saved) {
+                  super.onCreate(saved);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setPadding(16,20,16,16); root.setBackgroundColor(0xff111315);
+                  TextView title = new TextView(this); title.setText("SnapTogether  ·  V0.1"); title.setTextSize(22); title.setTextColor(-1); root.addView(title);
+                  info = new TextView(this); info.setTextColor(0xffbde6cf); info.setText("请授权相机，然后让两部手机连接同一个 Wi-Fi。"); root.addView(info);
+                  preview = new PreviewView(this); preview.setScaleType(PreviewView.ScaleType.FIT_CENTER); root.addView(preview,new LinearLayout.LayoutParams(-1,0,1));
+                  address = new TextView(this); address.setTextColor(-1); address.setTextSize(15); address.setTextIsSelectable(true); root.addView(address);
+                  qr=new ImageView(this); int qrSize=(int)(142*getResources().getDisplayMetrics().density); LinearLayout.LayoutParams qrParams=new LinearLayout.LayoutParams(qrSize,qrSize); qrParams.gravity=Gravity.CENTER_HORIZONTAL; root.addView(qr,qrParams); qr.setContentDescription("用 iPhone 相机扫描连接二维码");
+                  Button refresh=new Button(this); refresh.setText("刷新连接地址"); refresh.setOnClickListener(v->showAddresses()); root.addView(refresh);
+                  Button local=new Button(this); local.setText("本机拍照（测试）"); local.setOnClickListener(v->{if(beginShot(0)<0)Toast.makeText(this,"相机未就绪或正在拍摄",Toast.LENGTH_SHORT).show();}); root.addView(local);
+                  setContentView(root);
+                  try(InputStream in=getAssets().open("remote.html"); ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);remoteHtml=out.toString("UTF-8");}catch(Exception e){info.setText("遥控页面读取失败");return;}
+                  if(ContextCompat.checkSelfPermission(this,Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)startCamera();else requestPermissions(new String[]{Manifest.permission.CAMERA},10);
+              }
+              @Override protected void onStart(){super.onStart();active=true; if(ready)startServer();}
+              @Override protected void onStop(){active=false;stopServer();frame=null;super.onStop();}
+              @Override protected void onDestroy(){stopServer();ui.removeCallbacksAndMessages(null);if(provider!=null)provider.unbindAll();analysisExecutor.shutdown();super.onDestroy();}
+              @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==10&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startCamera();else info.setText("没有相机权限，无法拍照。");}
+              private void startCamera(){
+                  com.google.common.util.concurrent.ListenableFuture<ProcessCameraProvider> future=ProcessCameraProvider.getInstance(this);
+                  future.addListener(()->{try{
+                      if(isDestroyed())return;provider=future.get();
+                      Preview p=new Preview.Builder().build();p.setSurfaceProvider(preview.getSurfaceProvider());
+                      capture=new ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setTargetRotation(Surface.ROTATION_0).build();
+                      ImageAnalysis a=new ImageAnalysis.Builder().setTargetResolution(new Size(640,480)).setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).setTargetRotation(Surface.ROTATION_0).build();
+                      a.setAnalyzer(analysisExecutor,this::encodeFrame);provider.unbindAll();provider.bindToLifecycle(this,CameraSelector.DEFAULT_BACK_CAMERA,p,capture,a);
+                      ready=true;info.setText("相机就绪。保持 App 前台运行。");if(active)startServer();
+                  }catch(Exception e){ready=false;info.setText("相机初始化失败："+e.getClass().getSimpleName()+" / "+e.getMessage());}},ContextCompat.getMainExecutor(this));
+              }
+              private void encodeFrame(ImageProxy image){
+                  try{long now=SystemClock.elapsedRealtime();if(!active||now-lastEncoded<180)return;lastEncoded=now;
+                      int w=image.getWidth(),h=image.getHeight();if((w&1)!=0||(h&1)!=0)return;
+                      byte[] nv=new byte[w*h*3/2];ImageProxy.PlaneProxy[] planes=image.getPlanes();copyY(planes[0],nv,w,h);copyVU(planes[2],planes[1],nv,w,h);
+                      ByteArrayOutputStream jpeg=new ByteArrayOutputStream();new YuvImage(nv,ImageFormat.NV21,w,h,null).compressToJpeg(new Rect(0,0,w,h),70,jpeg);
+                      byte[] raw=jpeg.toByteArray();int rotation=image.getImageInfo().getRotationDegrees();
+                      if(rotation!=0){Bitmap b=BitmapFactory.decodeByteArray(raw,0,raw.length);if(b==null)return;Matrix m=new Matrix();m.postRotate(rotation);Bitmap rotated=Bitmap.createBitmap(b,0,0,b.getWidth(),b.getHeight(),m,true);jpeg.reset();rotated.compress(Bitmap.CompressFormat.JPEG,70,jpeg);raw=jpeg.toByteArray();if(rotated!=b)rotated.recycle();b.recycle();}
+                      if(active){frame=raw;frameTime=SystemClock.elapsedRealtime();}
+                  }catch(Exception ignored){}finally{image.close();}
+              }
+              private static void copyY(ImageProxy.PlaneProxy p,byte[] dst,int w,int h){ByteBuffer b=p.getBuffer().duplicate();int base=b.position(),rs=p.getRowStride(),ps=p.getPixelStride();for(int y=0;y<h;y++)for(int x=0;x<w;x++)dst[y*w+x]=b.get(base+y*rs+x*ps);}
+              private static void copyVU(ImageProxy.PlaneProxy v,ImageProxy.PlaneProxy u,byte[] dst,int w,int h){ByteBuffer vb=v.getBuffer().duplicate(),ub=u.getBuffer().duplicate();int vi=vb.position(),ui=ub.position(),off=w*h;for(int y=0;y<h/2;y++)for(int x=0;x<w/2;x++){dst[off++]=vb.get(vi+y*v.getRowStride()+x*v.getPixelStride());dst[off++]=ub.get(ui+y*u.getRowStride()+x*u.getPixelStride());}}
+              private synchronized int beginShot(int delay){if(!active||!ready||!busy.compareAndSet(false,true))return -1;int id=++shotId;shotState="pending";ui.postDelayed(()->takePhoto(id),delay*1000L);return id;}
+              private void takePhoto(int id){if(!active||capture==null){finishShot(false);return;}try{
+                  ContentValues values=new ContentValues();values.put(MediaStore.Images.Media.DISPLAY_NAME,"SnapTogether_"+System.currentTimeMillis()+".jpg");values.put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg");values.put(MediaStore.Images.Media.RELATIVE_PATH,"DCIM/SnapTogether");
+                  ImageCapture.OutputFileOptions opts=new ImageCapture.OutputFileOptions.Builder(getContentResolver(),MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values).build();
+                  capture.takePicture(opts,ContextCompat.getMainExecutor(this),new ImageCapture.OnImageSavedCallback(){public void onImageSaved(ImageCapture.OutputFileResults r){finishShot(true);} public void onError(ImageCaptureException e){finishShot(false);}});
+                  }catch(Exception e){finishShot(false);}}
+              private void finishShot(boolean ok){shotState=ok?"saved":"error";busy.set(false);info.setText(ok?"拍摄成功，已保存到相册。":"拍摄失败，请重试。");}
+              private void startServer(){if(server!=null||remoteHtml==null)return;try{server=new RemoteServer();server.start(5000,false);showAddresses();}catch(IOException e){stopServer();info.setText("本地连接服务启动失败："+e.getMessage());}}
+              private void stopServer(){if(server!=null){server.stop();server=null;}}
+              private void showAddresses(){
+                  ArrayList<String> urls=new ArrayList<>();String preferred=null;
+                  try{Enumeration<NetworkInterface> nets=NetworkInterface.getNetworkInterfaces();while(nets.hasMoreElements()){NetworkInterface net=nets.nextElement();if(!net.isUp()||net.isLoopback())continue;Enumeration<InetAddress> ips=net.getInetAddresses();while(ips.hasMoreElements()){InetAddress ip=ips.nextElement();if(ip instanceof Inet4Address&&ip.isSiteLocalAddress()){String url="http://"+ip.getHostAddress()+":8765/"+token+"/";urls.add(url);if(preferred==null&&(net.getName().startsWith("wlan")||net.getName().startsWith("ap")))preferred=url;}}}}catch(Exception ignored){}
+                  if(urls.isEmpty()){address.setText("未找到局域网地址。请先连接 Wi-Fi，再刷新。");qr.setImageDrawable(null);return;}
+                  if(preferred==null)preferred=urls.get(0);final String url=preferred;
+                  address.setText("iPhone 扫码连接，或复制地址到 Safari：\n"+url);address.setOnLongClickListener(v->{android.content.ClipboardManager cb=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cb.setPrimaryClip(android.content.ClipData.newPlainText("SnapTogether",url));Toast.makeText(this,"已复制连接地址",Toast.LENGTH_SHORT).show();return true;});
+                  try{com.google.zxing.common.BitMatrix bits=new com.google.zxing.qrcode.QRCodeWriter().encode(url,com.google.zxing.BarcodeFormat.QR_CODE,420,420);Bitmap bmp=Bitmap.createBitmap(420,420,Bitmap.Config.ARGB_8888);int[] pixels=new int[420*420];for(int y=0;y<420;y++)for(int x=0;x<420;x++)pixels[y*420+x]=bits.get(x,y)?0xff000000:0xffffffff;bmp.setPixels(pixels,0,420,0,0,420,420);qr.setImageBitmap(bmp);}catch(Exception e){qr.setImageDrawable(null);}
+              }
+              private class RemoteServer extends NanoHTTPD {
+                  RemoteServer(){super(8765);}
+                  private Response reply(Response.Status status,String mime,String text){return headers(newFixedLengthResponse(status,mime,text));}
+                  private Response headers(Response r){r.addHeader("Cache-Control","no-store");r.addHeader("X-Content-Type-Options","nosniff");r.addHeader("Referrer-Policy","no-referrer");r.addHeader("Content-Security-Policy","default-src 'none'; img-src 'self' blob:; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'");return r;}
+                  @Override public Response serve(IHTTPSession session){String path=session.getUri(),prefix="/"+token+"/";if(!active||!path.startsWith(prefix))return reply(Response.Status.NOT_FOUND,"text/plain","Not found");String route=path.substring(prefix.length());Method method=session.getMethod();
+                      if(route.isEmpty()&&method==Method.GET)return reply(Response.Status.OK,"text/html; charset=utf-8",remoteHtml);
+                      if(route.equals("frame.jpg")&&method==Method.GET){byte[] b=frame;if(b==null||SystemClock.elapsedRealtime()-frameTime>2500)return reply(Response.Status.SERVICE_UNAVAILABLE,"text/plain","No frame");return headers(newFixedLengthResponse(Response.Status.OK,"image/jpeg",new ByteArrayInputStream(b),b.length));}
+                      if(route.equals("status")&&method==Method.GET)return reply(Response.Status.OK,"application/json","{\"id\":"+shotId+",\"state\":\""+shotState+"\"}");
+                      if(route.equals("shoot")&&method==Method.POST){int delay=0;try{String d=session.getParms().get("delay");if(d!=null)delay=Integer.parseInt(d);}catch(Exception e){return reply(Response.Status.BAD_REQUEST,"text/plain","Invalid delay");}if(delay!=0&&delay!=3&&delay!=5&&delay!=10)return reply(Response.Status.BAD_REQUEST,"text/plain","Invalid delay");int id=beginShot(delay);if(id<0)return reply(Response.Status.SERVICE_UNAVAILABLE,"text/plain","Camera busy");return reply(Response.Status.OK,"application/json","{\"id\":"+id+"}");}
+                      return reply(Response.Status.NOT_FOUND,"text/plain","Not found");
+                  }
+              }
+          }
+          SNAP_FILE_END
+          mkdir -p "."
+          cat > 'build.gradle' <<'SNAP_FILE_END'
+          plugins { id 'com.android.application' version '8.7.3' apply false }
+          SNAP_FILE_END
+          mkdir -p "."
+          cat > 'gradle.properties' <<'SNAP_FILE_END'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          SNAP_FILE_END
+          mkdir -p "."
+          cat > 'settings.gradle' <<'SNAP_FILE_END'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = 'SnapTogether'
+          include ':app'
+          SNAP_FILE_END
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Build APK
+        run: gradle --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SnapTogether-V0.1-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
