@@ -1,4 +1,4 @@
-name: Build SnapTogether APK
+name: Build SnapTogether V0.2 APK
 on:
   workflow_dispatch:
   push:
@@ -30,7 +30,7 @@ jobs:
           android {
               namespace 'com.snaptogether.demo'
               compileSdk 35
-              defaultConfig { applicationId 'com.snaptogether.demo'; minSdk 29; targetSdk 35; versionCode 1; versionName '0.1' }
+              defaultConfig { applicationId 'com.snaptogether.v02'; minSdk 29; targetSdk 35; versionCode 2; versionName '0.2' }
               compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
           }
           dependencies {
@@ -48,9 +48,11 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.CAMERA" />
               <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.VIBRATE" />
+              <queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>
               <uses-feature android:name="android.hardware.camera" android:required="true" />
-              <application android:label="SnapTogether" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="true">
-                  <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait">
+              <application android:label="SnapTogether V0.2" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="true">
+                  <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
                       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
                   </activity>
               </application>
@@ -58,14 +60,34 @@ jobs:
           SNAP_FILE_END
           mkdir -p "app/src/main/assets"
           cat > 'app/src/main/assets/remote.html' <<'SNAP_FILE_END'
-          <!doctype html><html lang="zh-Hans"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>SnapTogether</title><style>
-          *{box-sizing:border-box}body{background:#111315;color:#eee;font:16px system-ui,sans-serif;margin:0;padding:16px;max-width:600px;margin:auto;text-align:center}header{display:flex;justify-content:space-between;align-items:center;margin:4px 0 14px}b{font-size:20px}#status{font-size:13px;color:#9fdfbc}#frame{width:100%;height:56vh;object-fit:contain;background:#20252a;border-radius:18px}button{font:inherit;color:#fff;background:#30363b;border:0;border-radius:14px;padding:12px 20px;margin:5px}#shoot{background:#eee;color:#111;width:82px;height:82px;border-radius:50%;border:5px double #111;font-weight:bold}button:disabled{opacity:.4}#message{min-height:48px;color:#ddd}#count{font-size:24px;color:#ffe1a0}small{color:#aaa}select{font:inherit;background:#30363b;color:white;border:0;border-radius:10px;padding:9px}
-          </style></head><body><header><b>SnapTogether</b><span id="status">连接中</span></header><img id="frame" alt="等待相机画面"><p><label>倒数 <select id="delay"><option value="0">立即</option><option value="3">3秒</option><option value="5">5秒</option><option value="10">10秒</option></select></label></p><button id="shoot" disabled>拍照</button><p id="count"></p><p id="message">正在连接 HONOR 相机…</p><small>照片保存在拍照手机相册。请保持相机 App 在前台。</small><script>
-          const token=location.pathname.split('/')[1];const base='/'+token+'/';const frame=document.querySelector('#frame'), statusEl=document.querySelector('#status'), msg=document.querySelector('#message'), shoot=document.querySelector('#shoot'), count=document.querySelector('#count');let connected=false,busy=false,prevUrl='',lastSeen=0,serial=0;
-          const sleep=t=>new Promise(r=>setTimeout(r,t));async function request(path,options={}){const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),4000);try{const res=await fetch(base+path,{...options,cache:'no-store',signal:ctl.signal});if(!res.ok)throw new Error('HTTP '+res.status);return res}finally{clearTimeout(timer)}}
-          function showConnection(on){connected=on;statusEl.textContent=on?'已连接':'等待连接';statusEl.style.color=on?'#9fdfbc':'#ffc09d';shoot.disabled=!on||busy}
-          async function poll(){while(true){try{const r=await request('frame.jpg?t='+Date.now());const blob=await r.blob();const url=URL.createObjectURL(blob);frame.src=url;if(prevUrl)URL.revokeObjectURL(prevUrl);prevUrl=url;lastSeen=Date.now();if(!connected&&!busy)msg.textContent='相机已连接，可以拍照';showConnection(true)}catch(e){if(Date.now()-lastSeen>3500){showConnection(false);if(!busy)msg.textContent='连接中断，请检查 Wi-Fi 和相机 App'}}await sleep(180)}}
-          shoot.onclick=async()=>{if(!connected||busy)return;busy=true;shoot.disabled=true;let d=Number(document.querySelector('#delay').value);try{const r=await request('shoot?delay='+d,{method:'POST'});const j=await r.json();serial=j.id;msg.textContent='快门指令已发送';const end=Date.now()+d*1000;while(Date.now()<end){count.textContent=Math.ceil((end-Date.now())/1000)+' 秒';await sleep(100)}count.textContent='拍摄中…';for(let i=0;i<80;i++){const s=await (await request('status')).json();if(s.id===serial&&s.state==='saved'){msg.textContent='拍摄成功！已保存到 HONOR 相册。';return}if(s.id===serial&&s.state==='error')throw new Error('相机拍摄失败');await sleep(250)}throw new Error('未收到拍摄结果，请查看 HONOR 相册')}catch(e){msg.textContent=e.message==='相机拍摄失败'?e.message:'未确认拍摄结果，请检查相机手机后再试。'}finally{busy=false;count.textContent='';shoot.disabled=!connected}};poll();
+          <!doctype html><html lang="zh-Hans"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="referrer" content="no-referrer"><title>SnapTogether</title><style>
+          *{box-sizing:border-box}html,body{margin:0;background:#000;color:#fff;height:100%;font:14px system-ui,-apple-system,sans-serif;overflow:hidden;overscroll-behavior:none}button,select,input{font:inherit}button,select{color:#fff;background:#242424;border:0;border-radius:20px;min-height:40px;padding:0 12px}button:disabled,select:disabled{opacity:.35}button:active{opacity:.7}button:focus-visible{outline:2px solid #f5d369}button svg{width:23px;height:23px;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#app{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:max(8px,env(safe-area-inset-top)) max(9px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(9px,env(safe-area-inset-left));gap:7px}header{display:flex;align-items:center;gap:8px;min-height:38px}#status{flex:1;font-size:12px;white-space:nowrap;color:#aaa}#status.live{color:#83dca2}#battery{color:#ddd;font-variant-numeric:tabular-nums;font-size:12px}#gridBtn.on{color:#ffd86c}#streamBtn{font-size:12px;padding:0 10px;min-height:34px}#stage{min-height:0;min-width:0;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#080808;border-radius:12px}#picture{position:relative;flex:none;overflow:hidden;background:#101010;touch-action:manipulation;width:100%;height:100%}#frame{display:block;width:100%;height:100%;object-fit:contain}#grid{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent calc(33.333% - .5px),#ffffff70 calc(33.333% - .5px),#ffffff70 calc(33.333% + .5px),transparent calc(33.333% + .5px),transparent calc(66.666% - .5px),#ffffff70 calc(66.666% - .5px),#ffffff70 calc(66.666% + .5px),transparent calc(66.666% + .5px)),linear-gradient(0deg,transparent calc(33.333% - .5px),#ffffff70 calc(33.333% - .5px),#ffffff70 calc(33.333% + .5px),transparent calc(33.333% + .5px),transparent calc(66.666% - .5px),#ffffff70 calc(66.666% - .5px),#ffffff70 calc(66.666% + .5px),transparent calc(66.666% + .5px))}#focus{position:absolute;width:48px;height:48px;border:1.5px solid #ffe077;border-radius:7px;transform:translate(-50%,-50%);pointer-events:none}#count{position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(48px,14vw,100px);font-weight:600;text-shadow:0 2px 12px #000;pointer-events:none}#count.burst{font-size:30px}#toast{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:#181818dd;color:#fff;padding:8px 14px;border-radius:18px;font-size:12px;max-width:90%;text-align:center;pointer-events:none}#flash{position:absolute;inset:0;background:white;opacity:0;pointer-events:none;transition:opacity .15s}#flash.hit{opacity:.28;transition:none}[hidden]{display:none!important}.controls{display:grid;gap:9px}.zoomrow{display:flex;align-items:center;justify-content:center;gap:8px}.zoomrow button{min-height:30px;min-width:39px;padding:0 8px;font-size:12px}.zoomrow button.chosen{color:#ffd86c}.zoomrow input{accent-color:#e1c66e;max-width:150px;min-width:40px;width:30%;height:26px}#zoomValue{font-size:12px;min-width:37px;text-align:center;font-variant-numeric:tabular-nums}.settings{display:flex;align-items:center;justify-content:center;gap:12px}.settings label{display:flex;gap:5px;align-items:center;color:#aaa;font-size:12px}.settings select{min-height:32px;padding:0 8px;font-size:12px}.shutters{display:grid;grid-template-columns:1fr 1fr 1fr;align-items:center;justify-items:center;gap:10px}#shoot{padding:0;width:72px;height:72px;border:3px solid white;border-radius:50%;background:#000;display:grid;place-items:center}#shoot:after{content:"";width:60px;height:60px;border-radius:50%;background:white;display:block}#shoot.busy:after{background:#777}#flip{width:48px;height:48px;padding:0;border-radius:50%}#thumb{width:48px;height:48px;padding:0;border-radius:11px;overflow:hidden;display:grid;place-items:center}#thumb img{width:100%;height:100%;object-fit:cover}#review{position:fixed;inset:0;z-index:10;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding: max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));gap:10px}#review img{flex:1;min-height:0;max-width:100%;width:100%;object-fit:contain}#review footer{font-size:11px;color:#aaa;display:flex;gap:12px;align-items:center}#closeReview{align-self:flex-end;min-width:44px}#review[hidden]{display:none}@media(orientation:landscape) and (max-height:600px){#app{grid-template-columns:minmax(0,1fr) 190px;grid-template-rows:auto minmax(0,1fr);gap:6px}header{grid-column:1/-1;min-height:32px}#stage{grid-column:1;grid-row:2} .controls{grid-column:2;grid-row:2;align-content:center;gap:10px}.zoomrow{flex-wrap:wrap;gap:4px}.zoomrow input{width:95px}.settings{gap:6px;flex-wrap:wrap}.shutters{gap:4px}#shoot{width:62px;height:62px}#shoot:after{width:50px;height:50px}#thumb,#flip{width:40px;height:40px}}
+          </style></head><body><main id="app"><header><span id="status">● 连接中</span><button id="streamBtn" aria-label="切换预览模式">流畅</button><button id="gridBtn" aria-label="九宫格"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg></button><span id="battery">--%</span></header><section id="stage"><div id="picture"><img id="frame" alt=""><div id="grid" hidden></div><div id="focus" hidden></div><div id="flash"></div><div id="count" hidden></div></div><div id="toast" hidden></div></section><section class="controls"><div class="zoomrow"><button data-z="0.5" hidden>0.5×</button><button data-z="1">1×</button><button data-z="2">2×</button><button data-z="3">3×</button><input type="range" id="zoom" min="1" max="3" value="1" step="0.1" aria-label="调整焦距"><span id="zoomValue">1.0×</span></div><div class="settings"><label>倒数<select id="delay"><option value="0">立即</option><option value="3">3秒</option><option value="5">5秒</option><option value="10">10秒</option></select></label><label>连拍<select id="burst"><option value="1">1张</option><option value="3">3张</option><option value="5">5张</option><option value="10">10张</option></select></label></div><div class="shutters"><button id="thumb" aria-label="查看最后一张照片" disabled><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="8" r="1.5"/><path d="m4 19 6-6 4 4 3-4 4 4"/></svg></button><button id="shoot" aria-label="拍照" disabled></button><button id="flip" aria-label="切换前后镜头" disabled><svg viewBox="0 0 24 24"><path d="M20 8a8 8 0 0 0-14-3L3 8m0-5v5h5m-4 8a8 8 0 0 0 14 3l3-3m0 5v-5h-5"/></svg></button></div></section></main><section id="review" hidden><button id="closeReview" aria-label="关闭照片">关闭</button><img id="reviewImage" alt="照片预览"><footer>原图已保存至拍照手机相册</footer></section><script>
+          'use strict';const $=id=>document.getElementById(id),base='/'+location.pathname.split('/')[1]+'/',frame=$('frame'),picture=$('picture'),stage=$('stage'),statusEl=$('status'),shoot=$('shoot'),zoom=$('zoom'),flip=$('flip'),thumb=$('thumb'),count=$('count');let state=null,connected=false,mode='stream',streamEpoch=0,streamStart=0,streamRunning=false,fallbackRunning=false,previewUrl='',frameW=0,frameH=0,lastPhoto=0,lastShot=0,lastState='',lastDone=0,sentShot=0,pending=false,localDeadline=0,toastTimer=0,focusTimer=0,zoomTimer=0,zoomHold=0,zoomDragging=false,audio=null,seenAt=0,lastSeq=0,seqAt=0,streamBecameVisible=false;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          async function request(path,options={}){const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),4000);try{const r=await fetch(base+path,{...options,cache:'no-store',signal:ctl.signal});if(!r.ok)throw new Error('HTTP '+r.status);return r}finally{clearTimeout(timer)}}
+          function toast(s){clearTimeout(toastTimer);$('toast').textContent=s;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,2000)}
+          function layout(){if(!frameW||!frameH)return;const ar=frameW/frameH,w=Math.min(stage.clientWidth,stage.clientHeight*ar),h=w/ar;picture.style.width=Math.max(1,w)+'px';picture.style.height=Math.max(1,h)+'px'}
+          if(window.ResizeObserver)new ResizeObserver(layout).observe(stage);window.addEventListener('resize',layout);document.addEventListener('visibilitychange',()=>{if(document.hidden){stopPreview()}else if(connected){startPreview(true)}});
+          function stopPreview(){streamEpoch++;streamRunning=false;frame.removeAttribute('src');if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=''}}
+          function setMode(next,manual){if(mode===next&&!manual)return;stopPreview();mode=next;$('streamBtn').textContent=mode==='stream'?'流畅':'兼容';if(connected&&!document.hidden)startPreview(true);if(manual)toast(mode==='stream'?'持续串流':'兼容预览')}
+          $('streamBtn').onclick=()=>setMode(mode==='stream'?'poll':'stream',true);
+          function startPreview(force=false){if(document.hidden||!connected)return;if(mode==='poll'){if(!fallbackRunning)pollFrames();return}if(streamRunning&&!force)return;const e=++streamEpoch;streamRunning=true;streamBecameVisible=false;streamStart=Date.now();frame.onerror=()=>{if(e!==streamEpoch||mode!=='stream')return;streamRunning=false;if(connected)setTimeout(()=>{if(connected&&mode==='stream'&&e===streamEpoch&&!streamRunning)setMode('poll',false)},350)};frame.onload=()=>{if(e===streamEpoch&&frame.naturalWidth)streamBecameVisible=true};frame.src=base+'stream?t='+Date.now()}
+          async function pollFrames(){fallbackRunning=true;const epoch=streamEpoch;try{while(mode==='poll'&&connected&&!document.hidden&&epoch===streamEpoch){const t=Date.now();try{const r=await request('frame.jpg?t='+t);const b=await r.blob();if(epoch!==streamEpoch||mode!=='poll')break;const u=URL.createObjectURL(b),old=previewUrl;previewUrl=u;frame.onerror=null;frame.onload=null;frame.src=u;if(frame.decode){try{await frame.decode()}catch(_){}}if(old)URL.revokeObjectURL(old)}catch(_){}await sleep(Math.max(15,90-(Date.now()-t)))}}finally{fallbackRunning=false;if(mode==='poll'&&connected&&!document.hidden&&epoch!==streamEpoch)setTimeout(()=>startPreview(),0)}}
+          function connection(ok){if(ok!==connected){connected=ok;if(ok)startPreview(true);else stopPreview()}statusEl.textContent=ok?'● 已连接':'● 重连中';statusEl.classList.toggle('live',ok)}
+          function photo(id){if(!id||id===lastPhoto)return;lastPhoto=id;thumb.disabled=false;thumb.innerHTML='';const img=document.createElement('img');img.alt='最后一张照片';img.src=base+'photo.jpg?id='+id;thumb.appendChild(img);if(!$('review').hidden)$('reviewImage').src=img.src}
+          function buzz(){try{if(navigator.vibrate)navigator.vibrate(70);if(audio&&audio.state==='running'){const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=850;g.gain.setValueAtTime(.035,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.08);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.09)}}catch(_){}}
+          function unlockAudio(){try{const AC=window.AudioContext||window.webkitAudioContext;if(AC&&!audio)audio=new AC();if(audio&&audio.state!=='running')audio.resume().catch(()=>{})}catch(_){}}
+          function render(){const s=state||{},blocked=!connected||!s.ready||s.busy||pending;shoot.disabled=blocked;shoot.classList.toggle('busy',!!s.busy);flip.disabled=blocked||!s.canFlip;zoom.disabled=blocked||!(s.maxZoom>s.minZoom);$('delay').disabled=!!s.busy||pending;$('burst').disabled=!!s.busy||pending;document.querySelectorAll('[data-z]').forEach(b=>{const z=Number(b.dataset.z);b.hidden=z<(s.minZoom||1)-.001||z>(s.maxZoom||1)+.001;b.disabled=blocked;b.classList.toggle('chosen',Math.abs(z-(s.zoom||1))<.05)});if(s.battery>=0&&s.battery<=100)$('battery').textContent=s.battery+'%';if(!zoomDragging&&Date.now()>zoomHold&&s.zoom!==undefined){zoom.min=s.minZoom;zoom.max=s.maxZoom;zoom.value=s.zoom;$('zoomValue').textContent=Number(s.zoom).toFixed(1)+'×'}}
+          function applyStatus(s){const oldW=frameW,oldH=frameH;state=s;seenAt=Date.now();connection(true);if(s.w&&s.h){frameW=s.w;frameH=s.h;layout();if(mode==='stream'&&oldW&&(oldW!==frameW||oldH!==frameH))startPreview(true)}if(s.frame!==lastSeq){lastSeq=s.frame;seqAt=Date.now()}if(!s.fresh&&s.ready&&!s.busy){statusEl.textContent='● 画面恢复中';statusEl.classList.remove('live')}if(mode==='stream'&&streamRunning&&!streamBecameVisible&&Date.now()-streamStart>3500){if(frame.naturalWidth>0)streamBecameVisible=true;else setMode('poll',false)}if(mode==='stream'&&(!streamRunning)&&!document.hidden)startPreview();if(s.busy&&s.state==='pending')localDeadline=Date.now()+Number(s.remaining||0);if(s.id!==lastShot){lastShot=s.id;lastState='';lastDone=0}if(s.done>lastDone){lastDone=s.done;$('flash').classList.add('hit');setTimeout(()=>$('flash').classList.remove('hit'),80)}if(s.id>0&&s.state!==lastState){if(s.state==='saved'){if(s.id===sentShot){buzz();toast(s.total>1?`已拍摄 ${s.done} 张`:'已拍摄')}}else if(s.state==='error'&&s.id===sentShot)toast('拍摄未完成，请查看相册');lastState=s.state}photo(s.photo);render()}
+          async function monitor(){while(true){try{if(!document.hidden){const s=await (await request('status?t='+Date.now())).json();applyStatus(s)}}catch(_){if(Date.now()-seenAt>2200){connection(false);render()}}await sleep(document.hidden?900:300)}}
+          function animate(){const s=state||{};if(connected&&s.busy&&s.state==='pending'){const n=Math.ceil(Math.max(0,localDeadline-Date.now())/1000);count.textContent=n||'';count.hidden=!n;count.classList.remove('burst')}else if(connected&&s.busy&&s.total>1){count.textContent=s.done+'/'+s.total;count.hidden=false;count.classList.add('burst')}else count.hidden=true;requestAnimationFrame(animate)}
+          async function command(path){try{await request(path,{method:'POST'});return true}catch(_){toast('相机忙碌或连接中断');return false}}
+          shoot.onclick=async()=>{if(!connected||!state?.ready||state.busy||pending)return;unlockAudio();pending=true;render();try{const d=Number($('delay').value),n=Number($('burst').value);const r=await (await request('shoot?delay='+d+'&count='+n,{method:'POST'})).json();sentShot=r.id;state={...state,busy:true,state:'pending',id:r.id,total:n,done:0};localDeadline=Date.now()+d*1000}catch(_){toast('未确认拍摄指令，请查看相机')}finally{pending=false;render()}};
+          flip.onclick=async()=>{if(flip.disabled)return;flip.disabled=true;pending=true;render();if(await command('flip')){state={...state,ready:false};stopPreview();setTimeout(()=>{if(connected)startPreview(true)},350)}pending=false;render()};
+          function sendZoom(v){zoomHold=Date.now()+700;$('zoomValue').textContent=Number(v).toFixed(1)+'×';clearTimeout(zoomTimer);zoomTimer=setTimeout(()=>command('zoom?value='+encodeURIComponent(v)),90)}
+          zoom.addEventListener('pointerdown',()=>zoomDragging=true);zoom.addEventListener('pointerup',()=>{zoomDragging=false;sendZoom(zoom.value)});zoom.addEventListener('pointercancel',()=>zoomDragging=false);zoom.addEventListener('input',()=>sendZoom(zoom.value));zoom.addEventListener('change',()=>{zoomDragging=false;sendZoom(zoom.value)});document.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>{if(b.disabled)return;zoom.value=b.dataset.z;sendZoom(b.dataset.z)});
+          $('gridBtn').onclick=()=>{const g=$('grid');g.hidden=!g.hidden;$('gridBtn').classList.toggle('on',!g.hidden)};picture.onclick=e=>{if(!connected||!state?.ready||state.busy||!state.fresh)return;const r=picture.getBoundingClientRect(),x=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),y=Math.min(1,Math.max(0,(e.clientY-r.top)/r.height));const f=$('focus');f.style.left=(x*100)+'%';f.style.top=(y*100)+'%';f.hidden=false;clearTimeout(focusTimer);focusTimer=setTimeout(()=>f.hidden=true,850);command('focus?x='+x.toFixed(4)+'&y='+y.toFixed(4))};
+          thumb.onclick=()=>{if(lastPhoto){$('reviewImage').src=base+'photo.jpg?id='+lastPhoto;$('review').hidden=false}};$('closeReview').onclick=()=>{$('review').hidden=true};monitor();animate();render();
           </script></body></html>
           SNAP_FILE_END
           mkdir -p "app/src/main/java/com/snaptogether/demo"
@@ -73,16 +95,25 @@ jobs:
           package com.snaptogether.demo;
           
           import android.Manifest;
-          import android.content.ContentValues;
+          import android.app.AlertDialog;
+          import android.content.*;
           import android.content.pm.PackageManager;
+          import android.content.res.Configuration;
           import android.graphics.*;
+          import android.graphics.drawable.GradientDrawable;
+          import android.media.AudioManager;
+          import android.media.ToneGenerator;
+          import android.net.Uri;
           import android.os.*;
           import android.provider.MediaStore;
+          import android.speech.tts.TextToSpeech;
+          import android.speech.tts.Voice;
           import android.util.Size;
           import android.view.*;
           import android.widget.*;
           import androidx.activity.ComponentActivity;
           import androidx.camera.core.*;
+          import androidx.camera.core.Camera;
           import androidx.camera.lifecycle.ProcessCameraProvider;
           import androidx.camera.view.PreviewView;
           import androidx.core.content.ContextCompat;
@@ -90,100 +121,161 @@ jobs:
           import java.io.*;
           import java.net.*;
           import java.nio.ByteBuffer;
+          import java.nio.charset.StandardCharsets;
           import java.security.SecureRandom;
           import java.util.*;
           import java.util.concurrent.*;
           import java.util.concurrent.atomic.AtomicBoolean;
+          import org.json.JSONObject;
           
           public class MainActivity extends ComponentActivity {
+              private static final int PORT = 8766;
+              private static final long FRAME_INTERVAL_MS = 65; // target about 15 fps; real rate depends on device
               private final ExecutorService analysisExecutor = Executors.newSingleThreadExecutor();
+              private final ExecutorService reviewExecutor = Executors.newSingleThreadExecutor();
               private final Handler ui = new Handler(Looper.getMainLooper());
               private final AtomicBoolean busy = new AtomicBoolean(false);
               private final String token = randomToken();
-              private volatile byte[] frame;
-              private volatile long frameTime;
-              private volatile boolean active = false, ready = false;
-              private volatile int shotId = 0;
+              private volatile Frame frame;
+              private volatile Photo lastPhoto;
+              private volatile boolean active, ready, front, canFlip;
+              private volatile int shotId, shotDone, shotTotal, battery = -1, generation;
+              private volatile long deadline, lastRemoteAt;
               private volatile String shotState = "idle";
+              private volatile float zoomMin = 1f, zoomMax = 1f, zoom = 1f;
+              private long lastEncoded, frameSeq, photoSeq, lastBatteryRead;
+              private byte[] yuvBuffer;
+              private final ByteArrayOutputStream jpegBuffer = new ByteArrayOutputStream(65536);
+              private int lastSpoken = -1, rotation = Surface.ROTATION_0;
+              private boolean firstPair = true, gridOn;
               private ImageCapture capture;
+              private ImageAnalysis analysis;
+              private Preview cameraPreview;
+              private Camera camera;
+              private ProcessCameraProvider provider;
               private PreviewView preview;
-              private TextView address, info;
-              private ImageView qr;
+              private GridView grid;
+              private TextView statusText, batteryText, countText, zoomText;
+              private Button localShutter, localFlip, localGrid, localZoom;
+              private ImageButton reviewButton;
+              private AlertDialog pairDialog;
               private RemoteServer server;
               private String remoteHtml;
-              private long lastEncoded = 0;
-              private ProcessCameraProvider provider;
-              private static String randomToken() { byte[] b = new byte[16]; new SecureRandom().nextBytes(b); StringBuilder s = new StringBuilder(); for(byte x:b)s.append(String.format(Locale.US,"%02x",x&255)); return s.toString(); }
-              @Override public void onCreate(Bundle saved) {
-                  super.onCreate(saved);
-                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                  LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setPadding(16,20,16,16); root.setBackgroundColor(0xff111315);
-                  TextView title = new TextView(this); title.setText("SnapTogether  ·  V0.1"); title.setTextSize(22); title.setTextColor(-1); root.addView(title);
-                  info = new TextView(this); info.setTextColor(0xffbde6cf); info.setText("请授权相机，然后让两部手机连接同一个 Wi-Fi。"); root.addView(info);
-                  preview = new PreviewView(this); preview.setScaleType(PreviewView.ScaleType.FIT_CENTER); root.addView(preview,new LinearLayout.LayoutParams(-1,0,1));
-                  address = new TextView(this); address.setTextColor(-1); address.setTextSize(15); address.setTextIsSelectable(true); root.addView(address);
-                  qr=new ImageView(this); int qrSize=(int)(142*getResources().getDisplayMetrics().density); LinearLayout.LayoutParams qrParams=new LinearLayout.LayoutParams(qrSize,qrSize); qrParams.gravity=Gravity.CENTER_HORIZONTAL; root.addView(qr,qrParams); qr.setContentDescription("用 iPhone 相机扫描连接二维码");
-                  Button refresh=new Button(this); refresh.setText("刷新连接地址"); refresh.setOnClickListener(v->showAddresses()); root.addView(refresh);
-                  Button local=new Button(this); local.setText("本机拍照（测试）"); local.setOnClickListener(v->{if(beginShot(0)<0)Toast.makeText(this,"相机未就绪或正在拍摄",Toast.LENGTH_SHORT).show();}); root.addView(local);
-                  setContentView(root);
-                  try(InputStream in=getAssets().open("remote.html"); ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);remoteHtml=out.toString("UTF-8");}catch(Exception e){info.setText("遥控页面读取失败");return;}
+              private TextToSpeech tts;
+              private volatile boolean ttsReady;
+              private ToneGenerator tone;
+              private String currentUrl;
+              private static final class Frame {
+                  final byte[] jpeg; final long seq,time; final int width,height,rotation;
+                  Frame(byte[] jpeg,long seq,long time,int width,int height,int rotation){this.jpeg=jpeg;this.seq=seq;this.time=time;this.width=width;this.height=height;this.rotation=rotation;}
+              }
+              private static final class Photo {
+                  final byte[] jpeg; final long id;
+                  Photo(byte[] jpeg,long id){this.jpeg=jpeg;this.id=id;}
+              }
+              private static String randomToken(){byte[] b=new byte[16];new SecureRandom().nextBytes(b);StringBuilder s=new StringBuilder();for(byte x:b)s.append(String.format(Locale.US,"%02x",x&255));return s.toString();}
+              private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
+              private long now(){return SystemClock.elapsedRealtime();}
+              private GradientDrawable round(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
+              private GradientDrawable circle(int color,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setShape(GradientDrawable.OVAL);if(stroke!=0)d.setStroke(dp(3),stroke);return d;}
+              private TextView text(String s,float size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(0xfff4f4f4);t.setGravity(Gravity.CENTER);return t;}
+              private Button smallButton(String s){Button b=new Button(this);b.setText(s);b.setTextSize(13);b.setTextColor(-1);b.setAllCaps(false);b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);b.setPadding(dp(9),0,dp(9),0);b.setBackground(round(0xff26282a,18));return b;}
+              private void addWeighted(LinearLayout row,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(40),1);p.setMargins(dp(3),0,dp(3),0);row.addView(v,p);}
+              @Override public void onCreate(Bundle state){
+                  super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON|WindowManager.LayoutParams.FLAG_FULLSCREEN);getWindow().setNavigationBarColor(Color.BLACK);getWindow().setStatusBarColor(Color.BLACK);
+                  buildUi();
+                  try(InputStream in=getAssets().open("remote.html");ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);remoteHtml=out.toString("UTF-8");}catch(Exception e){statusText.setText("页面读取失败");return;}
+                  try{tone=new ToneGenerator(AudioManager.STREAM_MUSIC,85);}catch(Exception ignored){}
+                  try{tts=new TextToSpeech(this, result->{if(result==TextToSpeech.SUCCESS&&tts!=null){try{int supported=tts.setLanguage(Locale.SIMPLIFIED_CHINESE);if(supported>=TextToSpeech.LANG_AVAILABLE){Voice v=tts.getVoice();if(v!=null&&!v.isNetworkConnectionRequired())ttsReady=true;else {Set<Voice> voices=tts.getVoices();if(voices!=null)for(Voice q:voices){if(q.getLocale().getLanguage().equals("zh")&&!q.isNetworkConnectionRequired()&&tts.setVoice(q)==TextToSpeech.SUCCESS){ttsReady=true;break;}}}}}catch(Exception ignored){}}});}catch(Exception ignored){}
                   if(ContextCompat.checkSelfPermission(this,Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)startCamera();else requestPermissions(new String[]{Manifest.permission.CAMERA},10);
               }
-              @Override protected void onStart(){super.onStart();active=true; if(ready)startServer();}
-              @Override protected void onStop(){active=false;stopServer();frame=null;super.onStop();}
-              @Override protected void onDestroy(){stopServer();ui.removeCallbacksAndMessages(null);if(provider!=null)provider.unbindAll();analysisExecutor.shutdown();super.onDestroy();}
-              @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==10&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startCamera();else info.setText("没有相机权限，无法拍照。");}
+              private void buildUi(){
+                  LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Color.BLACK);root.setPadding(dp(9),dp(8),dp(9),dp(8));
+                  LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);statusText=text("● 连接",13);statusText.setTextColor(0xffc5c5c5);top.addView(statusText,new LinearLayout.LayoutParams(0,dp(40),1));
+                  Button link=smallButton("配对");link.setOnClickListener(v->showPair());top.addView(link,new LinearLayout.LayoutParams(dp(64),dp(36)));
+                  localGrid=smallButton("▦");localGrid.setContentDescription("九宫格");localGrid.setOnClickListener(v->{gridOn=!gridOn;grid.setVisibility(gridOn?View.VISIBLE:View.GONE);localGrid.setTextColor(gridOn?0xffffd665:-1);});top.addView(localGrid,new LinearLayout.LayoutParams(dp(43),dp(36)));
+                  batteryText=text("--%",13);top.addView(batteryText,new LinearLayout.LayoutParams(dp(56),dp(40)));root.addView(top);
+                  FrameLayout stage=new FrameLayout(this);stage.setBackgroundColor(Color.BLACK);preview=new PreviewView(this);preview.setScaleType(PreviewView.ScaleType.FIT_CENTER);preview.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);stage.addView(preview,new FrameLayout.LayoutParams(-1,-1));
+                  grid=new GridView();grid.setVisibility(View.GONE);stage.addView(grid,new FrameLayout.LayoutParams(-1,-1));
+                  countText=text("",64);countText.setShadowLayer(dp(4),0,0,Color.BLACK);countText.setVisibility(View.GONE);stage.addView(countText,new FrameLayout.LayoutParams(-1,-1));
+                  preview.setOnTouchListener((v,event)->{if(event.getAction()==MotionEvent.ACTION_UP&&ready&&camera!=null&&!busy.get()){try{MeteringPoint pt=preview.getMeteringPointFactory().createPoint(event.getX(),event.getY());camera.getCameraControl().startFocusAndMetering(new FocusMeteringAction.Builder(pt,FocusMeteringAction.FLAG_AF|FocusMeteringAction.FLAG_AE).setAutoCancelDuration(3,TimeUnit.SECONDS).build());}catch(Exception ignored){}return true;}return true;});
+                  root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
+                  LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(0,dp(8),0,0);
+                  reviewButton=new ImageButton(this);reviewButton.setContentDescription("最后一张照片");reviewButton.setBackground(round(0xff292929,12));reviewButton.setScaleType(ImageView.ScaleType.CENTER_CROP);reviewButton.setImageResource(android.R.drawable.ic_menu_gallery);reviewButton.setOnClickListener(v->showReview());bar.addView(reviewButton,new LinearLayout.LayoutParams(dp(46),dp(46)));
+                  localZoom=smallButton("1.0×");localZoom.setOnClickListener(v->{float next=zoomMin;for(float candidate:new float[]{1f,2f,3f,5f,10f})if(candidate>zoom+0.1f&&candidate<=zoomMax&&candidate>=zoomMin){next=candidate;break;}setZoom(next);});addWeighted(bar,localZoom);
+                  FrameLayout shutterBox=new FrameLayout(this);shutterBox.setBackground(circle(Color.WHITE,0));localShutter=new Button(this);localShutter.setText("");localShutter.setContentDescription("拍照");localShutter.setMinWidth(0);localShutter.setMinHeight(0);localShutter.setPadding(0,0,0,0);localShutter.setBackground(circle(Color.WHITE,Color.BLACK));FrameLayout.LayoutParams sp=new FrameLayout.LayoutParams(dp(58),dp(58),Gravity.CENTER);shutterBox.addView(localShutter,sp);bar.addView(shutterBox,new LinearLayout.LayoutParams(dp(70),dp(70)));localShutter.setOnClickListener(v->{if(beginShot(0,1)<0)toast("相机忙碌或未就绪");});
+                  localFlip=smallButton("↻");localFlip.setContentDescription("切换镜头");localFlip.setOnClickListener(v->switchCamera());addWeighted(bar,localFlip);root.addView(bar);setContentView(root);root.setOnApplyWindowInsetsListener((v,insets)->{root.setPadding(dp(9)+insets.getSystemWindowInsetLeft(),dp(8)+insets.getSystemWindowInsetTop(),dp(9)+insets.getSystemWindowInsetRight(),dp(8)+insets.getSystemWindowInsetBottom());return insets;});root.requestApplyInsets();
+              }
+              private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
+              @Override protected void onStart(){super.onStart();active=true;if(ready)startServer();ui.removeCallbacks(tick);ui.post(tick);}
+              @Override protected void onStop(){active=false;ready=provider!=null&&camera!=null;stopServer();frame=null;lastRemoteAt=0;cancelShot();ui.removeCallbacks(tick);super.onStop();}
+              @Override protected void onDestroy(){stopServer();cancelShot();ui.removeCallbacksAndMessages(null);if(provider!=null)provider.unbindAll();analysisExecutor.shutdown();reviewExecutor.shutdown();if(tts!=null){tts.stop();tts.shutdown();}if(tone!=null)tone.release();super.onDestroy();}
+              @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);updateRotation();grid.invalidate();}
+              @Override public void onRequestPermissionsResult(int request,String[] perms,int[] results){super.onRequestPermissionsResult(request,perms,results);if(request==10&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startCamera();else statusText.setText("需要相机权限");}
               private void startCamera(){
                   com.google.common.util.concurrent.ListenableFuture<ProcessCameraProvider> future=ProcessCameraProvider.getInstance(this);
-                  future.addListener(()->{try{
-                      if(isDestroyed())return;provider=future.get();
-                      Preview p=new Preview.Builder().build();p.setSurfaceProvider(preview.getSurfaceProvider());
-                      capture=new ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setTargetRotation(Surface.ROTATION_0).build();
-                      ImageAnalysis a=new ImageAnalysis.Builder().setTargetResolution(new Size(640,480)).setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).setTargetRotation(Surface.ROTATION_0).build();
-                      a.setAnalyzer(analysisExecutor,this::encodeFrame);provider.unbindAll();provider.bindToLifecycle(this,CameraSelector.DEFAULT_BACK_CAMERA,p,capture,a);
-                      ready=true;info.setText("相机就绪。保持 App 前台运行。");if(active)startServer();
-                  }catch(Exception e){ready=false;info.setText("相机初始化失败："+e.getClass().getSimpleName()+" / "+e.getMessage());}},ContextCompat.getMainExecutor(this));
+                  future.addListener(()->{try{if(isDestroyed())return;provider=future.get();canFlip=provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)&&provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA);bindCamera(false);}catch(Exception e){ready=false;statusText.setText("相机初始化失败");toast(e.getClass().getSimpleName());}},ContextCompat.getMainExecutor(this));
               }
-              private void encodeFrame(ImageProxy image){
-                  try{long now=SystemClock.elapsedRealtime();if(!active||now-lastEncoded<180)return;lastEncoded=now;
-                      int w=image.getWidth(),h=image.getHeight();if((w&1)!=0||(h&1)!=0)return;
-                      byte[] nv=new byte[w*h*3/2];ImageProxy.PlaneProxy[] planes=image.getPlanes();copyY(planes[0],nv,w,h);copyVU(planes[2],planes[1],nv,w,h);
-                      ByteArrayOutputStream jpeg=new ByteArrayOutputStream();new YuvImage(nv,ImageFormat.NV21,w,h,null).compressToJpeg(new Rect(0,0,w,h),70,jpeg);
-                      byte[] raw=jpeg.toByteArray();int rotation=image.getImageInfo().getRotationDegrees();
-                      if(rotation!=0){Bitmap b=BitmapFactory.decodeByteArray(raw,0,raw.length);if(b==null)return;Matrix m=new Matrix();m.postRotate(rotation);Bitmap rotated=Bitmap.createBitmap(b,0,0,b.getWidth(),b.getHeight(),m,true);jpeg.reset();rotated.compress(Bitmap.CompressFormat.JPEG,70,jpeg);raw=jpeg.toByteArray();if(rotated!=b)rotated.recycle();b.recycle();}
-                      if(active){frame=raw;frameTime=SystemClock.elapsedRealtime();}
-                  }catch(Exception ignored){}finally{image.close();}
+              private int displayRotation(){return getWindowManager().getDefaultDisplay().getRotation();}
+              private void updateRotation(){int r=displayRotation();if(r==rotation)return;rotation=r;if(capture!=null)capture.setTargetRotation(r);if(analysis!=null)analysis.setTargetRotation(r);if(cameraPreview!=null)cameraPreview.setTargetRotation(r);}
+              private void bindCamera(boolean requestedFront){
+                  ready=false;frame=null;int gen=++generation;rotation=displayRotation();
+                  try{provider.unbindAll();cameraPreview=new Preview.Builder().setTargetAspectRatio(AspectRatio.RATIO_4_3).setTargetRotation(rotation).build();cameraPreview.setSurfaceProvider(preview.getSurfaceProvider());
+                      capture=new ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setTargetAspectRatio(AspectRatio.RATIO_4_3).setTargetRotation(rotation).build();
+                      analysis=new ImageAnalysis.Builder().setTargetResolution(new Size(640,480)).setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).setTargetRotation(rotation).build();
+                      analysis.setAnalyzer(analysisExecutor,img->encodeFrame(img,gen));camera=provider.bindToLifecycle(this,requestedFront?CameraSelector.DEFAULT_FRONT_CAMERA:CameraSelector.DEFAULT_BACK_CAMERA,cameraPreview,capture,analysis);front=requestedFront;ready=true;refreshZoom();if(active)startServer();if(firstPair&&active&&server!=null){firstPair=false;ui.postDelayed(()->{if(active&&!isFinishing())showPair();},350);}
+                  }catch(Exception e){ready=false;camera=null;statusText.setText("镜头不可用");if(requestedFront){toast("前置镜头不可用，恢复后置");bindCamera(false);}else toast("相机初始化失败："+e.getClass().getSimpleName());}
               }
-              private static void copyY(ImageProxy.PlaneProxy p,byte[] dst,int w,int h){ByteBuffer b=p.getBuffer().duplicate();int base=b.position(),rs=p.getRowStride(),ps=p.getPixelStride();for(int y=0;y<h;y++)for(int x=0;x<w;x++)dst[y*w+x]=b.get(base+y*rs+x*ps);}
-              private static void copyVU(ImageProxy.PlaneProxy v,ImageProxy.PlaneProxy u,byte[] dst,int w,int h){ByteBuffer vb=v.getBuffer().duplicate(),ub=u.getBuffer().duplicate();int vi=vb.position(),ui=ub.position(),off=w*h;for(int y=0;y<h/2;y++)for(int x=0;x<w/2;x++){dst[off++]=vb.get(vi+y*v.getRowStride()+x*v.getPixelStride());dst[off++]=ub.get(ui+y*u.getRowStride()+x*u.getPixelStride());}}
-              private synchronized int beginShot(int delay){if(!active||!ready||!busy.compareAndSet(false,true))return -1;int id=++shotId;shotState="pending";ui.postDelayed(()->takePhoto(id),delay*1000L);return id;}
-              private void takePhoto(int id){if(!active||capture==null){finishShot(false);return;}try{
-                  ContentValues values=new ContentValues();values.put(MediaStore.Images.Media.DISPLAY_NAME,"SnapTogether_"+System.currentTimeMillis()+".jpg");values.put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg");values.put(MediaStore.Images.Media.RELATIVE_PATH,"DCIM/SnapTogether");
+              private synchronized boolean switchCamera(){if(!active||!ready||busy.get()||!canFlip)return false;ready=false;boolean next=!front;ui.post(()->{if(active&&provider!=null)bindCamera(next);else ready=camera!=null;});return true;}
+              private void refreshZoom(){if(camera==null)return;ZoomState z=camera.getCameraInfo().getZoomState().getValue();if(z!=null){zoomMin=z.getMinZoomRatio();zoomMax=z.getMaxZoomRatio();zoom=z.getZoomRatio();}}
+              private boolean setZoom(float value){if(!Float.isFinite(value)||!active||!ready||busy.get())return false;ui.post(()->{if(camera!=null&&ready&&!busy.get()){refreshZoom();camera.getCameraControl().setZoomRatio(Math.max(zoomMin,Math.min(zoomMax,value)));}});return true;}
+              private boolean focus(float x,float y){if(!Float.isFinite(x)||!Float.isFinite(y)||x<0||x>1||y<0||y>1||!active||!ready||busy.get())return false;Frame f=frame;if(f==null)return false;ui.post(()->{if(camera==null||analysis==null||!ready||busy.get())return;float sx=x,sy=y;switch(f.rotation){case 90:sx=y;sy=1-x;break;case 180:sx=1-x;sy=1-y;break;case 270:sx=1-y;sy=x;break;}try{MeteringPoint p=new SurfaceOrientedMeteringPointFactory(1f,1f,analysis).createPoint(sx,sy);camera.getCameraControl().startFocusAndMetering(new FocusMeteringAction.Builder(p,FocusMeteringAction.FLAG_AF|FocusMeteringAction.FLAG_AE).setAutoCancelDuration(3,TimeUnit.SECONDS).build());}catch(Exception ignored){}});return true;}
+              private final Runnable tick=new Runnable(){public void run(){if(!active)return;updateRotation();refreshZoom();long t=now();boolean linked=lastRemoteAt>0&&t-lastRemoteAt<3000;statusText.setText(!ready?"● 相机准备中":linked?"● 已连接":"● 未连接");statusText.setTextColor(linked?0xff82dfaf:0xffbdbdbd);
+                  if(t-lastBatteryRead>1000){lastBatteryRead=t;BatteryManager bm=(BatteryManager)getSystemService(BATTERY_SERVICE);if(bm!=null)battery=bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);batteryText.setText(battery>=0&&battery<=100?battery+"%":"--%");}
+                  localZoom.setText(String.format(Locale.US,"%.1f×",zoom));localShutter.setEnabled(ready&&!busy.get());localFlip.setEnabled(ready&&canFlip&&!busy.get());localZoom.setEnabled(ready&&!busy.get());
+                  if(busy.get()&&"pending".equals(shotState)){int seconds=(int)Math.ceil(Math.max(0,deadline-t)/1000.0);countText.setText(seconds>0?String.valueOf(seconds):"");countText.setVisibility(seconds>0?View.VISIBLE:View.GONE);if(seconds>0&&seconds<=3&&seconds!=lastSpoken){lastSpoken=seconds;speakCount(seconds);}}
+                  else if(busy.get()&&shotTotal>1){countText.setText(shotDone+"/"+shotTotal);countText.setTextSize(26);countText.setVisibility(View.VISIBLE);}else countText.setVisibility(View.GONE);if("pending".equals(shotState))countText.setTextSize(64);if(gridOn)grid.invalidate();ui.postDelayed(this,100);}};
+              private void speakCount(int seconds){if(ttsReady&&tts!=null){try{String word=seconds==3?"三":seconds==2?"二":"一";if(tts.speak(word,TextToSpeech.QUEUE_FLUSH,null,"count"+seconds)==TextToSpeech.SUCCESS)return;}catch(Exception ignored){}}if(tone!=null)tone.startTone(ToneGenerator.TONE_PROP_BEEP,100);}
+              private void feedback(){try{if(tone!=null)tone.startTone(ToneGenerator.TONE_PROP_ACK,110);Vibrator v=(Vibrator)getSystemService(VIBRATOR_SERVICE);if(v!=null&&v.hasVibrator())v.vibrate(VibrationEffect.createOneShot(70,VibrationEffect.DEFAULT_AMPLITUDE));}catch(Exception ignored){}}
+              private void encodeFrame(ImageProxy image,int gen){try{long t=now();if(!active||gen!=generation||!ready||t-lastEncoded<FRAME_INTERVAL_MS)return;lastEncoded=t;int w=image.getWidth(),h=image.getHeight();if((w&1)!=0||(h&1)!=0)return;int r=image.getImageInfo().getRotationDegrees();int dw=(r==90||r==270)?h:w,dh=(r==90||r==270)?w:h;int size=dw*dh*3/2;if(yuvBuffer==null||yuvBuffer.length!=size)yuvBuffer=new byte[size];byte[] nv=yuvBuffer;ImageProxy.PlaneProxy[] p=image.getPlanes();
+                  // Rotate Y and interleaved VU directly, avoiding JPEG decode / encode a second time.
+                  copyPlane(p[0],nv,0,w,h,r,1);copyPlane(p[2],nv,dw*dh,w/2,h/2,r,2);copyPlane(p[1],nv,dw*dh+1,w/2,h/2,r,2);
+                  ByteArrayOutputStream out=jpegBuffer;out.reset();if(!new YuvImage(nv,ImageFormat.NV21,dw,dh,null).compressToJpeg(new Rect(0,0,dw,dh),62,out))return;
+                  if(active&&ready&&gen==generation)frame=new Frame(out.toByteArray(),++frameSeq,now(),dw,dh,r);
+              }catch(Exception ignored){}finally{image.close();}}
+              private static void copyPlane(ImageProxy.PlaneProxy p,byte[] dst,int offset,int w,int h,int r,int stride){ByteBuffer b=p.getBuffer().duplicate();int base=b.position(),rs=p.getRowStride(),ps=p.getPixelStride(),dw=(r==90||r==270)?h:w;
+                  if(r==0&&stride==1&&ps==1){for(int y=0;y<h;y++){b.position(base+y*rs);b.get(dst,offset+y*w,w);}return;}
+                  for(int y=0;y<h;y++){int row=base+y*rs;for(int x=0;x<w;x++){int dx=x,dy=y;switch(r){case 90:dx=h-1-y;dy=x;break;case 180:dx=w-1-x;dy=h-1-y;break;case 270:dx=y;dy=w-1-x;break;}dst[offset+(dy*dw+dx)*stride]=b.get(row+x*ps);}}}
+              private synchronized int beginShot(int delay,int total){if(!active||!ready||!busy.compareAndSet(false,true))return -1;int id=++shotId;shotDone=0;shotTotal=total;deadline=now()+delay*1000L;shotState="pending";lastSpoken=-1;ui.postDelayed(()->takePhoto(id),delay*1000L);return id;}
+              private synchronized void cancelShot(){if(busy.get()){shotState="error";busy.set(false);}if(tts!=null)try{tts.stop();}catch(Exception ignored){}}
+              private void takePhoto(int id){if(id!=shotId||!busy.get())return;if(!active||!ready||capture==null){finishShot(id,false);return;}shotState="capturing";updateRotation();try{
+                  ContentValues values=new ContentValues();values.put(MediaStore.Images.Media.DISPLAY_NAME,"SnapTogether_"+System.currentTimeMillis()+"_"+(shotDone+1)+".jpg");values.put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg");values.put(MediaStore.Images.Media.RELATIVE_PATH,"DCIM/SnapTogether");
                   ImageCapture.OutputFileOptions opts=new ImageCapture.OutputFileOptions.Builder(getContentResolver(),MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values).build();
-                  capture.takePicture(opts,ContextCompat.getMainExecutor(this),new ImageCapture.OnImageSavedCallback(){public void onImageSaved(ImageCapture.OutputFileResults r){finishShot(true);} public void onError(ImageCaptureException e){finishShot(false);}});
-                  }catch(Exception e){finishShot(false);}}
-              private void finishShot(boolean ok){shotState=ok?"saved":"error";busy.set(false);info.setText(ok?"拍摄成功，已保存到相册。":"拍摄失败，请重试。");}
-              private void startServer(){if(server!=null||remoteHtml==null)return;try{server=new RemoteServer();server.start(5000,false);showAddresses();}catch(IOException e){stopServer();info.setText("本地连接服务启动失败："+e.getMessage());}}
+                  capture.takePicture(opts,ContextCompat.getMainExecutor(this),new ImageCapture.OnImageSavedCallback(){public void onImageSaved(ImageCapture.OutputFileResults result){Uri uri=result.getSavedUri();if(uri!=null)makeReview(uri);if(id!=shotId||!busy.get())return;shotDone++;feedback();if(active&&shotDone<shotTotal)ui.postDelayed(()->takePhoto(id),900);else finishShot(id,shotDone==shotTotal);}public void onError(ImageCaptureException e){finishShot(id,false);}});
+              }catch(Exception e){finishShot(id,false);}}
+              private synchronized void finishShot(int id,boolean ok){if(id!=shotId||!busy.get())return;shotState=ok?"saved":"error";busy.set(false);if(!ok)toast("拍摄未完成，请查看相册");}
+              private void makeReview(Uri uri){long id=++photoSeq;try{reviewExecutor.execute(()->{Bitmap bitmap=null;try{try{bitmap=getContentResolver().loadThumbnail(uri,new Size(1280,1280),null);}catch(Exception ignored){}if(bitmap==null){bitmap=ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(),uri),(decoder,info,source)->{int longest=Math.max(info.getSize().getWidth(),info.getSize().getHeight());decoder.setTargetSampleSize(Math.max(1,(longest+1279)/1280));decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);});}ByteArrayOutputStream out=new ByteArrayOutputStream();bitmap.compress(Bitmap.CompressFormat.JPEG,86,out);byte[] data=out.toByteArray();lastPhoto=new Photo(data,id);ui.post(()->{if(!isDestroyed()){Bitmap thumb=BitmapFactory.decodeByteArray(data,0,data.length);reviewButton.setImageBitmap(thumb);}});}catch(Exception ignored){}finally{if(bitmap!=null)bitmap.recycle();}});}catch(RejectedExecutionException ignored){}}
+              private void showReview(){Photo p=lastPhoto;if(p==null){toast("还没有拍摄照片");return;}ImageView img=new ImageView(this);img.setAdjustViewBounds(true);img.setScaleType(ImageView.ScaleType.FIT_CENTER);img.setImageBitmap(BitmapFactory.decodeByteArray(p.jpeg,0,p.jpeg.length));new AlertDialog.Builder(this).setView(img).setPositiveButton("关闭",null).show();}
+              private void startServer(){if(server!=null||remoteHtml==null||!active)return;try{server=new RemoteServer();server.start(5000,false);}catch(IOException e){stopServer();statusText.setText("连接服务启动失败");toast("无法启动连接服务");}}
               private void stopServer(){if(server!=null){server.stop();server=null;}}
-              private void showAddresses(){
-                  ArrayList<String> urls=new ArrayList<>();String preferred=null;
-                  try{Enumeration<NetworkInterface> nets=NetworkInterface.getNetworkInterfaces();while(nets.hasMoreElements()){NetworkInterface net=nets.nextElement();if(!net.isUp()||net.isLoopback())continue;Enumeration<InetAddress> ips=net.getInetAddresses();while(ips.hasMoreElements()){InetAddress ip=ips.nextElement();if(ip instanceof Inet4Address&&ip.isSiteLocalAddress()){String url="http://"+ip.getHostAddress()+":8765/"+token+"/";urls.add(url);if(preferred==null&&(net.getName().startsWith("wlan")||net.getName().startsWith("ap")))preferred=url;}}}}catch(Exception ignored){}
-                  if(urls.isEmpty()){address.setText("未找到局域网地址。请先连接 Wi-Fi，再刷新。");qr.setImageDrawable(null);return;}
-                  if(preferred==null)preferred=urls.get(0);final String url=preferred;
-                  address.setText("iPhone 扫码连接，或复制地址到 Safari：\n"+url);address.setOnLongClickListener(v->{android.content.ClipboardManager cb=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cb.setPrimaryClip(android.content.ClipData.newPlainText("SnapTogether",url));Toast.makeText(this,"已复制连接地址",Toast.LENGTH_SHORT).show();return true;});
-                  try{com.google.zxing.common.BitMatrix bits=new com.google.zxing.qrcode.QRCodeWriter().encode(url,com.google.zxing.BarcodeFormat.QR_CODE,420,420);Bitmap bmp=Bitmap.createBitmap(420,420,Bitmap.Config.ARGB_8888);int[] pixels=new int[420*420];for(int y=0;y<420;y++)for(int x=0;x<420;x++)pixels[y*420+x]=bits.get(x,y)?0xff000000:0xffffffff;bmp.setPixels(pixels,0,420,0,0,420,420);qr.setImageBitmap(bmp);}catch(Exception e){qr.setImageDrawable(null);}
-              }
-              private class RemoteServer extends NanoHTTPD {
-                  RemoteServer(){super(8765);}
-                  private Response reply(Response.Status status,String mime,String text){return headers(newFixedLengthResponse(status,mime,text));}
-                  private Response headers(Response r){r.addHeader("Cache-Control","no-store");r.addHeader("X-Content-Type-Options","nosniff");r.addHeader("Referrer-Policy","no-referrer");r.addHeader("Content-Security-Policy","default-src 'none'; img-src 'self' blob:; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'");return r;}
-                  @Override public Response serve(IHTTPSession session){String path=session.getUri(),prefix="/"+token+"/";if(!active||!path.startsWith(prefix))return reply(Response.Status.NOT_FOUND,"text/plain","Not found");String route=path.substring(prefix.length());Method method=session.getMethod();
-                      if(route.isEmpty()&&method==Method.GET)return reply(Response.Status.OK,"text/html; charset=utf-8",remoteHtml);
-                      if(route.equals("frame.jpg")&&method==Method.GET){byte[] b=frame;if(b==null||SystemClock.elapsedRealtime()-frameTime>2500)return reply(Response.Status.SERVICE_UNAVAILABLE,"text/plain","No frame");return headers(newFixedLengthResponse(Response.Status.OK,"image/jpeg",new ByteArrayInputStream(b),b.length));}
-                      if(route.equals("status")&&method==Method.GET)return reply(Response.Status.OK,"application/json","{\"id\":"+shotId+",\"state\":\""+shotState+"\"}");
-                      if(route.equals("shoot")&&method==Method.POST){int delay=0;try{String d=session.getParms().get("delay");if(d!=null)delay=Integer.parseInt(d);}catch(Exception e){return reply(Response.Status.BAD_REQUEST,"text/plain","Invalid delay");}if(delay!=0&&delay!=3&&delay!=5&&delay!=10)return reply(Response.Status.BAD_REQUEST,"text/plain","Invalid delay");int id=beginShot(delay);if(id<0)return reply(Response.Status.SERVICE_UNAVAILABLE,"text/plain","Camera busy");return reply(Response.Status.OK,"application/json","{\"id\":"+id+"}");}
-                      return reply(Response.Status.NOT_FOUND,"text/plain","Not found");
-                  }
+              private String findUrl(){String best=null;int bestScore=-1;try{Enumeration<NetworkInterface> nets=NetworkInterface.getNetworkInterfaces();while(nets.hasMoreElements()){NetworkInterface n=nets.nextElement();if(!n.isUp()||n.isLoopback())continue;String name=n.getName().toLowerCase(Locale.US);if(name.startsWith("rmnet")||name.startsWith("ccmni")||name.startsWith("tun")||name.startsWith("vpn")||name.startsWith("pdp"))continue;int score=(name.startsWith("swlan")||name.startsWith("ap"))?4:(name.startsWith("wlan")||name.startsWith("wifi"))?3:1;Enumeration<InetAddress> ips=n.getInetAddresses();while(ips.hasMoreElements()){InetAddress ip=ips.nextElement();if(ip instanceof Inet4Address&&ip.isSiteLocalAddress()&&score>bestScore){bestScore=score;best="http://"+ip.getHostAddress()+":"+PORT+"/"+token+"/";}}}}catch(Exception ignored){}return best;}
+              private void showPair(){if(!active||isFinishing())return;if(pairDialog!=null&&pairDialog.isShowing())pairDialog.dismiss();currentUrl=findUrl();LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setGravity(Gravity.CENTER);content.setPadding(dp(16),dp(16),dp(16),dp(8));TextView tip=new TextView(this);tip.setText(currentUrl==null?"请先连接同一个 Wi-Fi 或手机热点，再刷新。":"iPhone 扫码连接 · 同一 Wi-Fi 或热点");tip.setGravity(Gravity.CENTER);content.addView(tip);if(currentUrl!=null){ImageView qr=new ImageView(this);try{com.google.zxing.common.BitMatrix bits=new com.google.zxing.qrcode.QRCodeWriter().encode(currentUrl,com.google.zxing.BarcodeFormat.QR_CODE,420,420);Bitmap b=Bitmap.createBitmap(420,420,Bitmap.Config.ARGB_8888);int[] pixels=new int[420*420];for(int y=0;y<420;y++)for(int x=0;x<420;x++)pixels[y*420+x]=bits.get(x,y)?Color.BLACK:Color.WHITE;b.setPixels(pixels,0,420,0,0,420,420);qr.setImageBitmap(b);}catch(Exception ignored){}content.addView(qr,new LinearLayout.LayoutParams(dp(200),dp(200)));TextView address=new TextView(this);address.setText(currentUrl);address.setTextSize(11);address.setTextIsSelectable(true);address.setGravity(Gravity.CENTER);content.addView(address);}
+                  pairDialog=new AlertDialog.Builder(this).setTitle("连接遥控器").setView(content).setNegativeButton("刷新",(d,w)->ui.post(()->showPair())).setPositiveButton("完成",null).create();pairDialog.show();}
+              private class GridView extends View {private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);GridView(){super(MainActivity.this);setClickable(false);paint.setColor(0x88ffffff);paint.setStrokeWidth(dp(1));}protected void onDraw(Canvas c){Frame f=frame;float aspect=f==null?0.75f:(float)f.width/f.height;float w=getWidth(),h=getHeight();if(w<=0||h<=0)return;float rw=Math.min(w,h*aspect),rh=rw/aspect,x=(w-rw)/2,y=(h-rh)/2;for(int i=1;i<3;i++){c.drawLine(x+rw*i/3,y,x+rw*i/3,y+rh,paint);c.drawLine(x,y+rh*i/3,x+rw,y+rh*i/3,paint);}}}
+              private class MjpegStream extends InputStream {private byte[] packet;private int pos;private long seen=-1;private volatile boolean closed;private boolean fill() throws IOException{long start=now();while(active&&!closed&&now()-start<8000){Frame f=frame;if(f!=null&&f.seq!=seen&&now()-f.time<2500){seen=f.seq;byte[] head=("--snapframe\r\nContent-Type: image/jpeg\r\nContent-Length: "+f.jpeg.length+"\r\n\r\n").getBytes(StandardCharsets.US_ASCII);packet=new byte[head.length+f.jpeg.length+2];System.arraycopy(head,0,packet,0,head.length);System.arraycopy(f.jpeg,0,packet,head.length,f.jpeg.length);packet[packet.length-2]=13;packet[packet.length-1]=10;pos=0;return true;}try{Thread.sleep(15);}catch(InterruptedException e){Thread.currentThread().interrupt();return false;}}return false;}
+                  @Override public int read() throws IOException{if(packet==null||pos>=packet.length)if(!fill())return -1;return packet[pos++]&255;}
+                  @Override public int read(byte[] b,int off,int len)throws IOException{if(len==0)return 0;if(packet==null||pos>=packet.length)if(!fill())return -1;int n=Math.min(len,packet.length-pos);System.arraycopy(packet,pos,b,off,n);pos+=n;return n;}
+                  @Override public void close(){closed=true;}}
+              private String statusJson(){try{Frame f=frame;Photo p=lastPhoto;JSONObject j=new JSONObject();j.put("ready",ready);j.put("busy",busy.get());j.put("id",shotId);j.put("state",shotState);j.put("done",shotDone);j.put("total",shotTotal);j.put("remaining",busy.get()&&"pending".equals(shotState)?Math.max(0,deadline-now()):0);j.put("front",front);j.put("canFlip",canFlip);j.put("zoom",zoom);j.put("minZoom",zoomMin);j.put("maxZoom",zoomMax);j.put("battery",battery);j.put("w",f==null?0:f.width);j.put("h",f==null?0:f.height);j.put("frame",f==null?0:f.seq);j.put("fresh",f!=null&&now()-f.time<2500);j.put("photo",p==null?0:p.id);return j.toString();}catch(Exception e){return "{}";}}
+              private class RemoteServer extends NanoHTTPD {RemoteServer(){super(PORT);}private Response reply(Response.Status s,String mime,String text){return headers(newFixedLengthResponse(s,mime,text));}private Response headers(Response r){r.addHeader("Cache-Control","no-store, no-cache, must-revalidate");r.addHeader("X-Content-Type-Options","nosniff");r.addHeader("Referrer-Policy","no-referrer");r.addHeader("Content-Security-Policy","default-src 'none'; img-src 'self' blob:; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'");return r;}
+                  private Response image(byte[] b){return headers(newFixedLengthResponse(Response.Status.OK,"image/jpeg",new ByteArrayInputStream(b),b.length));}
+                  private Response invalid(){return reply(Response.Status.BAD_REQUEST,"text/plain","Invalid command");}
+                  private Response unavailable(){return reply(Response.Status.SERVICE_UNAVAILABLE,"text/plain","Camera not ready or busy");}
+                  private Response ok(){return reply(Response.Status.OK,"application/json","{\"ok\":true}");}
+                  @Override public Response serve(IHTTPSession session){String prefix="/"+token+"/",path=session.getUri();if(!active||!path.startsWith(prefix))return reply(Response.Status.NOT_FOUND,"text/plain","Not found");String route=path.substring(prefix.length());Method method=session.getMethod();
+                      if(method==Method.GET){if(route.isEmpty())return reply(Response.Status.OK,"text/html; charset=utf-8",remoteHtml);if(route.equals("status")){lastRemoteAt=now();return reply(Response.Status.OK,"application/json",statusJson());}if(route.equals("stream"))return headers(newChunkedResponse(Response.Status.OK,"multipart/x-mixed-replace; boundary=snapframe",new MjpegStream()));if(route.equals("frame.jpg")){Frame f=frame;return f==null||now()-f.time>2500?unavailable():image(f.jpeg);}if(route.equals("photo.jpg")){Photo p=lastPhoto;return p==null?reply(Response.Status.NOT_FOUND,"text/plain","No photo"):image(p.jpeg);}}
+                      if(method==Method.POST){try{Map<String,String> q=session.getParms();switch(route){case "shoot":int delay=Integer.parseInt(q.getOrDefault("delay","0")),n=Integer.parseInt(q.getOrDefault("count","1"));if((delay!=0&&delay!=3&&delay!=5&&delay!=10)||(n!=1&&n!=3&&n!=5&&n!=10))return invalid();int id=beginShot(delay,n);return id<0?unavailable():reply(Response.Status.OK,"application/json","{\"id\":"+id+"}");case "flip":return switchCamera()?ok():unavailable();case "zoom":return setZoom(Float.parseFloat(q.get("value")))?ok():unavailable();case "focus":return focus(Float.parseFloat(q.get("x")),Float.parseFloat(q.get("y")))?ok():unavailable();default:return reply(Response.Status.NOT_FOUND,"text/plain","Not found");}}catch(Exception e){return invalid();}}
+                      return reply(Response.Status.NOT_FOUND,"text/plain","Not found");}
               }
           }
           SNAP_FILE_END
@@ -213,6 +305,6 @@ jobs:
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: SnapTogether-V0.1-APK
+          name: SnapTogether-V0.2-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
