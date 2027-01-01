@@ -1,0 +1,239 @@
+name: Build SnapTogether V0.3 Shutter APK
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/shutter.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Generate Android source
+        run: |
+          set -eu
+          mkdir -p "app"
+          cat > 'app/build.gradle' <<'SNAP_FILE_END'
+          plugins { id 'com.android.application' }
+          android {
+           namespace 'com.snaptogether.shutter'
+           compileSdk 35
+           defaultConfig { applicationId 'com.snaptogether.shutter'; minSdk 29; targetSdk 35; versionCode 3; versionName '0.3' }
+           compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+          }
+          dependencies {
+           implementation 'org.nanohttpd:nanohttpd:2.3.1'
+           implementation 'com.google.zxing:core:3.5.3'
+          }
+          SNAP_FILE_END
+          mkdir -p "app/src/main"
+          cat > 'app/src/main/AndroidManifest.xml' <<'SNAP_FILE_END'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+           <uses-permission android:name="android.permission.INTERNET"/>
+           <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+           <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
+           <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+           <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
+           <queries><intent><action android:name="android.media.action.STILL_IMAGE_CAMERA"/></intent></queries>
+           <application android:label="SnapTogether Shutter" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="true">
+            <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+            <service android:name=".ShutterService" android:label="SnapTogether 原厂相机快门" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
+             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+             <meta-data android:name="android.accessibilityservice" android:resource="@xml/shutter_accessibility"/>
+            </service>
+           </application>
+          </manifest>
+          SNAP_FILE_END
+          mkdir -p "app/src/main/assets"
+          cat > 'app/src/main/assets/remote.html' <<'SNAP_FILE_END'
+          <!doctype html><html lang="zh-Hans"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>Remote Shutter</title><style>
+          *{box-sizing:border-box}body{margin:0;background:#0b0b0b;color:#fff;font:16px system-ui;min-height:100vh;min-height:100dvh;display:grid;grid-template-rows:1fr 2fr 1fr;place-items:center;padding:env(safe-area-inset-top) 20px env(safe-area-inset-bottom)}#state{color:#aaa;font-size:14px}#shoot{appearance:none;-webkit-appearance:none;width:min(36vw,180px);aspect-ratio:1;border:3px solid white;border-radius:50%;background:#fff;box-shadow:inset 0 0 0 7px #0b0b0b;touch-action:manipulation}#shoot:disabled{opacity:.35}#shoot:active{transform:scale(.95)}#msg{color:#aaa;font-size:13px;text-align:center;max-width:320px}button{font:inherit}#stop{background:transparent;color:#777;border:0;padding:12px}
+          </style><body><div id="state">连接中</div><button id="shoot" aria-label="拍照" disabled></button><div><div id="msg">打开 HONOR 原厂相机的拍照模式</div><button id="stop">结束连接</button></div><script>
+          const base=location.pathname.replace(/\/$/,'')+'/';const state=document.getElementById('state'),shoot=document.getElementById('shoot'),msg=document.getElementById('msg');let busy=false,ready=false,stopped=false;async function req(path,post=false){const c=new AbortController(),t=setTimeout(()=>c.abort(),3500);try{const r=await fetch(base+path,{method:post?'POST':'GET',headers:post?{'X-Snap-Shutter':'1'}:{},cache:'no-store',signal:c.signal});const j=await r.json();if(!r.ok)throw Error(j.message||'连接异常');return j}finally{clearTimeout(t)}}async function status(){if(stopped)return;try{const s=await req('status');ready=s.ready;state.textContent=ready?'● 已连接':'等待原厂相机';state.style.color=ready?'#80dfa5':'#aaa'}catch(e){ready=false;state.textContent='连接中断';state.style.color='#aaa'}shoot.disabled=!ready||busy;setTimeout(status,1000)}shoot.onclick=async()=>{if(busy||!ready)return;busy=true;shoot.disabled=true;try{const j=await req('shoot',true);msg.textContent=j.message}catch(e){msg.textContent=e.message||'未确认快门，请检查相机'}finally{busy=false;shoot.disabled=!ready}};document.getElementById('stop').onclick=async()=>{try{await req('stop',true);stopped=true;ready=false;shoot.disabled=true;state.textContent='已结束';msg.textContent='请在 HONOR 重新开启会话'}catch(e){msg.textContent='请在 HONOR 结束会话'}};status();</script></body></html>
+          SNAP_FILE_END
+          mkdir -p "app/src/main/java/com/snaptogether/shutter"
+          cat > 'app/src/main/java/com/snaptogether/shutter/MainActivity.java' <<'SNAP_FILE_END'
+          package com.snaptogether.shutter;
+          import android.Manifest;
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.bluetooth.*;
+          import android.content.*;
+          import android.content.pm.*;
+          import android.graphics.Bitmap;
+          import android.graphics.Color;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.*;
+          import android.provider.MediaStore;
+          import android.provider.Settings;
+          import android.view.*;
+          import android.widget.*;
+          import com.google.zxing.*;
+          import java.net.*;
+          import java.util.*;
+          
+          public class MainActivity extends Activity {
+           private final Handler ui=new Handler(Looper.getMainLooper());
+           private BluetoothAdapter adapter;private BluetoothHidDevice hid;private BluetoothDevice host;private boolean registered=false,btMode=false,sending=false,openingProfile=false;
+           private LinearLayout root;private TextView status;private Button shutter;
+           private final byte[] descriptor=new byte[]{0x05,0x0c,0x09,0x01,(byte)0xa1,0x01,(byte)0x85,0x01,0x15,0x00,0x25,0x01,0x09,(byte)0xe9,0x75,0x01,(byte)0x95,0x01,(byte)0x81,0x02,0x75,0x07,(byte)0x95,0x01,(byte)0x81,0x03,(byte)0xc0};
+           @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);BluetoothManager m=(BluetoothManager)getSystemService(BLUETOOTH_SERVICE);adapter=m==null?null:m.getAdapter();home();}
+           private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+           private void screen(){root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setGravity(Gravity.CENTER_HORIZONTAL);root.setPadding(dp(20),dp(28),dp(20),dp(20));root.setBackgroundColor(0xff0b0b0b);setContentView(root);}
+           private TextView text(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(Color.WHITE);t.setGravity(Gravity.CENTER);return t;}
+           private void gap(int n){root.addView(new View(this),new LinearLayout.LayoutParams(1,dp(n)));}
+           private void space(){root.addView(new View(this),new LinearLayout.LayoutParams(1,0,1));}
+           private Button button(String s,Runnable r){Button b=new Button(this);b.setAllCaps(false);b.setText(s);b.setOnClickListener(v->r.run());root.addView(b,new LinearLayout.LayoutParams(-1,-2));return b;}
+           private void home(){btMode=false;closeHid();screen();root.addView(text("Remote Shutter",25));gap(24);button("HONOR 遥控 iPhone",this::bluetoothScreen);gap(12);button("iPhone 遥控 HONOR",this::honorScreen);space();root.addView(text("SnapTogether V0.3 · 原厂相机快门",12));}
+           private void bluetoothScreen(){btMode=true;screen();status=text("蓝牙未连接",14);root.addView(status);space();shutter=new Button(this);shutter.setText("");shutter.setContentDescription("拍照");GradientDrawable d=new GradientDrawable();d.setShape(GradientDrawable.OVAL);d.setColor(Color.WHITE);d.setStroke(dp(6),0xffc4c4c4);shutter.setBackground(d);root.addView(shutter,new LinearLayout.LayoutParams(dp(136),dp(136)));shutter.setOnClickListener(v->send());shutter.setEnabled(false);gap(12);root.addView(text("SHUTTER",12));space();button("蓝牙配对 / 连接",this::pairMenu);button("返回",this::home);ensureBluetooth();}
+           private boolean permissions(){return Build.VERSION.SDK_INT<31||(checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED&&checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE)==PackageManager.PERMISSION_GRANTED);}
+           private void ensureBluetooth(){if(!btMode)return;if(adapter==null){setStatus("此设备没有蓝牙",false);return;}if(!permissions()){requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT,Manifest.permission.BLUETOOTH_ADVERTISE},11);return;}try{if(!adapter.isEnabled()){setStatus("请开启蓝牙",false);startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE),12);return;}if(hid!=null){if(!registered)register();return;}if(openingProfile)return;openingProfile=true;if(!adapter.getProfileProxy(this,listener,BluetoothProfile.HID_DEVICE)){openingProfile=false;setStatus("设备不支持 HID 模式",false);}}catch(Exception e){openingProfile=false;setStatus("蓝牙权限或 HID 不可用",false);}}
+           @Override public void onRequestPermissionsResult(int req,String[] p,int[] g){super.onRequestPermissionsResult(req,p,g);if(req==11){if(permissions())ensureBluetooth();else setStatus("需要蓝牙权限才能遥控",false);}}
+           @Override protected void onActivityResult(int req,int res,Intent data){super.onActivityResult(req,res,data);if(req==12&&res==RESULT_OK)ensureBluetooth();}
+           private final BluetoothProfile.ServiceListener listener=new BluetoothProfile.ServiceListener(){public void onServiceConnected(int p,BluetoothProfile proxy){openingProfile=false;if(p!=BluetoothProfile.HID_DEVICE)return;if(!btMode||isFinishing()){if(adapter!=null)adapter.closeProfileProxy(p,proxy);return;}hid=(BluetoothHidDevice)proxy;register();}public void onServiceDisconnected(int p){openingProfile=false;hid=null;host=null;registered=false;setStatus("蓝牙已断开",false);}};
+           private final BluetoothHidDevice.Callback callback=new BluetoothHidDevice.Callback(){
+            @Override public void onAppStatusChanged(BluetoothDevice plugged,boolean ok){if(!btMode)return;registered=ok;if(!ok){host=null;setStatus("HID 注册未生效，请重试连接",false);}else{setStatus("请配对 iPhone",false);refreshHost();}}
+            @Override public void onConnectionStateChanged(BluetoothDevice dev,int state){if(!btMode)return;if(state==BluetoothProfile.STATE_CONNECTED){host=dev;setStatus("已连接 · "+deviceName(dev),true);}else if(state==BluetoothProfile.STATE_DISCONNECTED&&dev.equals(host)){host=null;setStatus("蓝牙未连接",false);}}
+            @Override public void onGetReport(BluetoothDevice dev,byte type,byte id,int bufferSize){try{if(hid!=null&&id==1)hid.replyReport(dev,type,id,new byte[]{0});}catch(Exception ignored){}}
+           };
+           private void register(){if(hid==null||registered||!btMode)return;try{BluetoothHidDeviceAppSdpSettings s=new BluetoothHidDeviceAppSdpSettings("SnapTogether Shutter","Camera shutter remote","SnapTogether",BluetoothHidDevice.SUBCLASS1_COMBO,descriptor);if(!hid.registerApp(s,null,null,getMainExecutor(),callback))setStatus("HID 注册被系统拒绝",false);else setStatus("正在初始化蓝牙",false);}catch(Exception e){setStatus("HID 注册失败",false);}}
+           private String deviceName(BluetoothDevice d){try{String n=d.getName();return n==null?d.getAddress():n;}catch(Exception e){return "蓝牙设备";}}
+           private void refreshHost(){try{if(hid!=null&&registered){List<BluetoothDevice> list=hid.getConnectedDevices();if(list.size()==1){host=list.get(0);setStatus("已连接 · "+deviceName(host),true);}else if(list.size()>1){host=null;setStatus("请选择一个设备连接",false);}else{host=null;setStatus("请配对 / 连接 iPhone",false);}}}catch(Exception ignored){}}
+           private void setStatus(String s,boolean connected){if(!btMode||status==null)return;status.setText(s);status.setTextColor(connected?0xff80dfa5:0xffaaaaaa);if(shutter!=null)shutter.setEnabled(connected&&!sending);}
+           private void pairMenu(){if(!permissions()||hid==null||!registered){ensureBluetooth();return;}new AlertDialog.Builder(this).setTitle("蓝牙连接").setItems(new String[]{"让 iPhone 查找此手机（120秒）","选择已配对设备","刷新连接状态"},(d,w)->{if(w==0){try{Intent i=new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);i.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION,120);startActivity(i);Toast.makeText(this,"在 iPhone 设置 → 蓝牙选择 HONOR，然后回到此页",Toast.LENGTH_LONG).show();}catch(Exception e){setStatus("无法开启蓝牙可发现模式",false);}}else if(w==1)chooseBonded();else refreshHost();}).show();}
+           private void chooseBonded(){try{ArrayList<BluetoothDevice> list=new ArrayList<>(adapter.getBondedDevices());if(list.isEmpty()){Toast.makeText(this,"请先在 iPhone 蓝牙设置配对",Toast.LENGTH_LONG).show();return;}String[] names=new String[list.size()];for(int i=0;i<list.size();i++)names[i]=deviceName(list.get(i));new AlertDialog.Builder(this).setTitle("选择你的 iPhone").setItems(names,(d,n)->{try{BluetoothDevice chosen=list.get(n);if(host!=null&&!host.equals(chosen)){hid.disconnect(host);host=null;}if(!hid.connect(chosen))refreshHost();else setStatus("连接中…",false);}catch(Exception e){setStatus("连接失败",false);}}).show();}catch(Exception e){setStatus("读取配对设备失败",false);}}
+           private void send(){if(!btMode||host==null||hid==null||sending)return;final BluetoothDevice target=host;final BluetoothHidDevice profile=hid;sending=true;shutter.setEnabled(false);try{if(!profile.sendReport(target,1,new byte[]{1})){sending=false;setStatus("指令发送失败",true);return;}ui.postDelayed(()->{boolean ok=false;try{ok=profile.sendReport(target,1,new byte[]{0});}catch(Exception ignored){}sending=false;if(btMode&&target.equals(host))setStatus(ok?"已发送快门 · "+deviceName(target):"快门释放未确认，请重新连接",ok);},90);}catch(Exception e){sending=false;setStatus("指令发送失败，请重新连接",false);}}
+           private void closeHid(){BluetoothHidDevice h=hid;BluetoothDevice b=host;hid=null;host=null;registered=false;sending=false;openingProfile=false;if(h!=null){try{if(b!=null){h.sendReport(b,1,new byte[]{0});h.disconnect(b);}h.unregisterApp();}catch(Exception ignored){}try{adapter.closeProfileProxy(BluetoothProfile.HID_DEVICE,h);}catch(Exception ignored){}}}
+           private void honorScreen(){btMode=false;closeHid();screen();root.addView(text("HONOR 原厂相机",24));gap(15);TextView tip=text("第一次：开启原厂相机快门服务。\n之后只需配对 iPhone 并打开原厂相机。",14);root.addView(tip);gap(15);button("开启快门服务权限",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));button("开始配对",this::startPair);button("结束遥控会话",()->{if(ShutterService.instance!=null)ShutterService.instance.stopSession();Toast.makeText(this,"已结束",Toast.LENGTH_SHORT).show();});space();button("返回",this::home);}
+           private Intent cameraIntent(){Intent query=new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA);PackageManager pm=getPackageManager();List<ResolveInfo> matches=pm.queryIntentActivities(query,PackageManager.MATCH_DEFAULT_ONLY);for(ResolveInfo r:matches){ApplicationInfo a=r.activityInfo.applicationInfo;String pkg=a.packageName;if((a.flags&(ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0&&(pkg.equals("com.hihonor.camera")||pkg.equals("com.huawei.camera"))){return new Intent(query).setComponent(new ComponentName(pkg,r.activityInfo.name));}}return null;}
+           private void startPair(){ShutterService s=ShutterService.instance;if(s==null){new AlertDialog.Builder(this).setTitle("尚未开启快门服务").setMessage("请在无障碍设置开启 SnapTogether 原厂相机快门。若系统限制此设置，请先核对安装来源。此服务只在手动启动会话后点击已识别的原厂相机快门。") .setPositiveButton("打开设置",(d,w)->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).setNegativeButton("取消",null).show();return;}Intent cam=cameraIntent();if(cam==null){Toast.makeText(this,"未找到受支持的 HONOR 原厂相机",Toast.LENGTH_LONG).show();return;}String ip=localIp();if(ip==null){Toast.makeText(this,"请先连接同一 Wi-Fi 或开启热点",Toast.LENGTH_LONG).show();return;}try{String token=s.startSession(cam.getComponent().getPackageName());String url="http://"+ip+":8766/"+token+"/";LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setGravity(Gravity.CENTER);content.setPadding(dp(16),dp(12),dp(16),dp(12));ImageView qr=new ImageView(this);qr.setImageBitmap(qrBitmap(url));content.addView(qr,new LinearLayout.LayoutParams(dp(230),dp(230)));TextView t=text("iPhone 扫码后，点击下方打开相机。\n有效期15分钟，只在可信局域网使用。",14);content.addView(t);TextView addr=text(url,11);addr.setTextIsSelectable(true);content.addView(addr);new AlertDialog.Builder(this).setTitle("连接 iPhone").setView(content).setPositiveButton("打开原厂相机",(d,w)->{try{startActivity(cam);}catch(Exception e){s.stopSession();Toast.makeText(this,"无法打开相机",Toast.LENGTH_SHORT).show();}}).setNegativeButton("取消",(d,w)->s.stopSession()).setOnCancelListener(d->s.stopSession()).show();}catch(Exception e){s.stopSession();Toast.makeText(this,"启动连接失败："+e.getClass().getSimpleName(),Toast.LENGTH_LONG).show();}}
+           private String localIp(){String other=null;try{Enumeration<NetworkInterface> en=NetworkInterface.getNetworkInterfaces();while(en.hasMoreElements()){NetworkInterface n=en.nextElement();if(!n.isUp()||n.isLoopback())continue;Enumeration<InetAddress> ips=n.getInetAddresses();while(ips.hasMoreElements()){InetAddress ip=ips.nextElement();if(!(ip instanceof Inet4Address)||!ip.isSiteLocalAddress())continue;String name=n.getName();if(name.startsWith("wlan")||name.startsWith("ap")||name.startsWith("swlan"))return ip.getHostAddress();if(other==null&&!name.startsWith("rmnet")&&!name.startsWith("tun"))other=ip.getHostAddress();}}}catch(Exception ignored){}return other;}
+           private Bitmap qrBitmap(String url)throws Exception{com.google.zxing.common.BitMatrix m=new com.google.zxing.qrcode.QRCodeWriter().encode(url,BarcodeFormat.QR_CODE,420,420);Bitmap b=Bitmap.createBitmap(420,420,Bitmap.Config.ARGB_8888);int[] px=new int[420*420];for(int y=0;y<420;y++)for(int x=0;x<420;x++)px[y*420+x]=m.get(x,y)?Color.BLACK:Color.WHITE;b.setPixels(px,0,420,0,0,420,420);return b;}
+           @Override protected void onResume(){super.onResume();if(btMode&&permissions()&&adapter!=null){if(hid==null)ensureBluetooth();else if(!registered)register();else refreshHost();}}
+           @Override protected void onDestroy(){btMode=false;closeHid();ui.removeCallbacksAndMessages(null);super.onDestroy();}
+           @Override public void onBackPressed(){if(btMode){home();}else if(root!=null){super.onBackPressed();}else super.onBackPressed();}
+          }
+          SNAP_FILE_END
+          mkdir -p "app/src/main/java/com/snaptogether/shutter"
+          cat > 'app/src/main/java/com/snaptogether/shutter/ShutterService.java' <<'SNAP_FILE_END'
+          package com.snaptogether.shutter;
+          import android.accessibilityservice.AccessibilityService;
+          import android.accessibilityservice.AccessibilityServiceInfo;
+          import android.accessibilityservice.GestureDescription;
+          import android.app.KeyguardManager;
+          import android.graphics.Path;
+          import android.graphics.Rect;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.os.SystemClock;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.view.accessibility.AccessibilityNodeInfo;
+          import fi.iki.elonen.NanoHTTPD;
+          import java.io.*;
+          import java.security.SecureRandom;
+          import java.util.*;
+          import java.util.concurrent.*;
+          import java.util.concurrent.atomic.AtomicBoolean;
+          
+          public class ShutterService extends AccessibilityService {
+           static volatile ShutterService instance;
+           private final Handler ui=new Handler(Looper.getMainLooper());
+           private volatile String cameraPackage="", token="", html="";
+           private volatile Server server;
+           private volatile long until=0,lastShot=0;
+           private final AtomicBoolean shooting=new AtomicBoolean(false);
+           private final Runnable expiry=this::stopSession;
+           @Override protected void onServiceConnected(){super.onServiceConnected();instance=this;setFilter("com.snaptogether.shutter");}
+           private void setFilter(String pkg){AccessibilityServiceInfo info=getServiceInfo();if(info!=null){info.packageNames=new String[]{pkg};setServiceInfo(info);}}
+           @Override public void onAccessibilityEvent(AccessibilityEvent e){}
+           @Override public void onInterrupt(){stopSession();}
+           @Override public void onDestroy(){stopSession();instance=null;super.onDestroy();}
+           @Override public boolean onUnbind(android.content.Intent i){stopSession();instance=null;return super.onUnbind(i);}
+           synchronized String startSession(String pkg) throws IOException {
+            stopSession();cameraPackage=pkg;setFilter(pkg);
+            byte[] b=new byte[16];new SecureRandom().nextBytes(b);StringBuilder s=new StringBuilder();for(byte x:b)s.append(String.format(Locale.US,"%02x",x&255));token=s.toString();
+            try(InputStream in=getAssets().open("remote.html");ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);html=out.toString("UTF-8");}
+            until=SystemClock.elapsedRealtime()+15*60*1000L;server=new Server(token);
+            try{server.start(5000,false);}catch(IOException e){stopSession();throw e;}
+            ui.postDelayed(expiry,15*60*1000L);return token;
+           }
+           synchronized void stopSession(){until=0;ui.removeCallbacks(expiry);Server s=server;server=null;if(s!=null)s.stop();token="";cameraPackage="";setFilter("com.snaptogether.shutter");}
+           boolean armed(){return server!=null&&SystemClock.elapsedRealtime()<until;}
+           private AccessibilityNodeInfo cameraRoot(){if(!armed()||((KeyguardManager)getSystemService(KEYGUARD_SERVICE)).isKeyguardLocked())return null;AccessibilityNodeInfo r=getRootInActiveWindow();if(r==null||r.getPackageName()==null||!cameraPackage.contentEquals(r.getPackageName()))return null;return r;}
+           private static final Set<String> labels=new HashSet<>(Arrays.asList("shutter","shutter button","take photo","take picture","capture photo","photo shutter","拍照","快门","拍摄照片","拍攝照片","拍照按钮","快門","快门按钮","快門按鈕","ambil gambar","ambil foto"));
+           private static final Set<String> ids=new HashSet<>(Arrays.asList("shutter_button","shutter_btn","photo_shutter_button","take_photo_button","capture_button","btn_shutter","camera_shutter_button"));
+           private boolean matches(AccessibilityNodeInfo n){if(!n.isVisibleToUser()||!n.isEnabled())return false;String id=n.getViewIdResourceName();if(id!=null&&ids.contains(id.substring(id.lastIndexOf('/')+1)))return true;CharSequence d=n.getContentDescription();String cls=n.getClassName()==null?"":n.getClassName().toString();return d!=null&&labels.contains(d.toString().trim().toLowerCase(Locale.ROOT))&&(n.isClickable()||cls.endsWith("ImageButton"));}
+           private AccessibilityNodeInfo find(AccessibilityNodeInfo root){ArrayDeque<AccessibilityNodeInfo> q=new ArrayDeque<>();q.add(root);int count=0;while(!q.isEmpty()&&count++<350){AccessibilityNodeInfo n=q.remove();if(matches(n))return n;for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo c=n.getChild(i);if(c!=null)q.add(c);}}return null;}
+           private String trigger(String key){if(!armed()||!token.equals(key))return "会话已结束";if(!shooting.compareAndSet(false,true))return "快门忙碌";if(SystemClock.elapsedRealtime()-lastShot<400){shooting.set(false);return "请稍后再按";}
+            CountDownLatch latch=new CountDownLatch(1);final String[] result={"未确认快门，请检查相机"};
+            ui.post(()->{try{if(!armed()||!token.equals(key)){result[0]="会话已结束";return;}AccessibilityNodeInfo r=cameraRoot();if(r==null){result[0]="请打开 HONOR 原厂相机";return;}AccessibilityNodeInfo n=find(r);if(n==null){result[0]="未识别到相机快门，请保持拍照模式";return;}lastShot=SystemClock.elapsedRealtime();if(n.isClickable()&&n.performAction(AccessibilityNodeInfo.ACTION_CLICK)){result[0]="快门指令已执行，请确认照片";return;}
+             // Only tap the bounds of a specifically identified visible shutter node.
+             Rect rect=new Rect();n.getBoundsInScreen(rect);if(rect.isEmpty()){result[0]="未识别到有效快门位置";return;}Path p=new Path();p.moveTo(rect.exactCenterX(),rect.exactCenterY());boolean sent=dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p,0,60)).build(),null,null);result[0]=sent?"快门点击已发送，请确认照片":"无法点击快门";
+            }catch(Exception e){result[0]="相机快门无法访问";}finally{shooting.set(false);latch.countDown();}});
+            try{latch.await(2,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}return result[0];
+           }
+           private boolean statusReady(){CountDownLatch l=new CountDownLatch(1);boolean[] out={false};ui.post(()->{try{AccessibilityNodeInfo r=cameraRoot();out[0]=r!=null&&find(r)!=null;}catch(Exception ignored){}finally{l.countDown();}});try{l.await(1,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}return out[0];}
+           private class Server extends NanoHTTPD{
+            final String key;Server(String k){super(8766);key=k;}
+            private Response response(Response.Status s,String mime,String body){Response r=newFixedLengthResponse(s,mime,body);r.addHeader("Cache-Control","no-store");r.addHeader("X-Content-Type-Options","nosniff");r.addHeader("Referrer-Policy","no-referrer");r.addHeader("Content-Security-Policy","default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'");return r;}
+            private Response json(Response.Status s,String body){return response(s,"application/json; charset=utf-8",body);}
+            @Override public Response serve(IHTTPSession s){String prefix="/"+key+"/";String u=s.getUri();if(!armed()||!key.equals(token)||!u.startsWith(prefix))return json(Response.Status.NOT_FOUND,"{\"message\":\"会话不存在\"}");String route=u.substring(prefix.length());if(s.getMethod()==Method.GET){if(route.isEmpty())return response(Response.Status.OK,"text/html; charset=utf-8",html);if(route.equals("status"))return json(Response.Status.OK,"{\"ready\":"+statusReady()+"}");}
+             if(s.getMethod()==Method.POST&&"1".equals(s.getHeaders().get("x-snap-shutter"))){if(route.equals("shoot")){String m=trigger(key);return json(m.startsWith("快门指令")||m.startsWith("快门点击")?Response.Status.OK:Response.Status.SERVICE_UNAVAILABLE,"{\"message\":\""+m+"\"}");}if(route.equals("stop")){ui.postDelayed(()->{if(token.equals(key))stopSession();},300);return json(Response.Status.OK,"{\"message\":\"已结束\"}");}}
+             return json(Response.Status.NOT_FOUND,"{\"message\":\"无效指令\"}");
+            }
+           }
+          }
+          SNAP_FILE_END
+          mkdir -p "app/src/main/res/values"
+          cat > 'app/src/main/res/values/strings.xml' <<'SNAP_FILE_END'
+          <resources><string name="service_description">仅在你手动开启的15分钟局域网拍摄会话中，识别已选系统相机的快门控件并执行一次点击。不读取或保存照片，不操作其他应用。可随时停止会话或关闭服务。</string></resources>
+          SNAP_FILE_END
+          mkdir -p "app/src/main/res/xml"
+          cat > 'app/src/main/res/xml/shutter_accessibility.xml' <<'SNAP_FILE_END'
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+           android:accessibilityEventTypes="typeWindowStateChanged"
+           android:accessibilityFeedbackType="feedbackGeneric"
+           android:accessibilityFlags="flagReportViewIds"
+           android:canRetrieveWindowContent="true"
+           android:canPerformGestures="true"
+           android:notificationTimeout="100"
+           android:description="@string/service_description"/>
+          SNAP_FILE_END
+          mkdir -p "."
+          cat > 'build.gradle' <<'SNAP_FILE_END'
+          plugins { id 'com.android.application' version '8.7.3' apply false }
+          SNAP_FILE_END
+          mkdir -p "."
+          cat > 'gradle.properties' <<'SNAP_FILE_END'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          SNAP_FILE_END
+          mkdir -p "."
+          cat > 'settings.gradle' <<'SNAP_FILE_END'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = 'SnapTogether'
+          include ':app'
+          SNAP_FILE_END
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Build APK
+        run: gradle --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SnapTogether-V0.3-Shutter-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
